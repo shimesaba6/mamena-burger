@@ -12,7 +12,7 @@ export type DrinkType = 'cola' | 'mikan' | 'special';
 
 export type DailySpecialId = 'vanilla_shake' | 'lemon_shake' | 'mikan_pie';
 
-export type ServiceMode = 'dine_in' | 'takeout';
+export type ServiceMode = 'dine_in' | 'takeout' | 'drive_thru';
 
 export type OrderKind =
   | 'set_a'
@@ -187,6 +187,7 @@ export interface PlayerStats {
   registerCount: number;
   wakeCount: number;
   orderTakeCount: number;
+  driveThruCount: number;
 }
 
 export interface PlayerState {
@@ -290,6 +291,28 @@ export interface ResultData {
   isNewRecord?: boolean;
 }
 
+export type DriveThruCarPhase = 'approaching' | 'waiting_food' | 'leaving';
+
+export interface DriveThruCarState {
+  id: string;
+  catId: string;
+  catName: string;
+  carColor: string;
+  isKeiVan: boolean;
+  x: number;
+  z: number;
+  phase: DriveThruCarPhase;
+  orderId: string | null;
+  orderKind: OrderKind;
+  drinkType?: DrinkType;
+  priceYen: number;
+  waitTimer: number;
+  mood: CustomerMood;
+  moodLine: string;
+  speech: string;
+  speechTimer: number;
+}
+
 export interface GameSnapshot {
   phase: GamePhase;
   difficulty: DifficultyId;
@@ -301,6 +324,8 @@ export interface GameSnapshot {
   servedCount: number;
   checkoutCount: number;
   registerRuleActive: boolean;
+  driveThruActive: boolean;
+  driveThruCar: DriveThruCarState | null;
   tickerMessage: string;
   players: PlayerState[];
   chef: ChefState;

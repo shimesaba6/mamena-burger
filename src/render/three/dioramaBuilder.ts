@@ -40,6 +40,7 @@ export interface BuiltDiorama {
   stationAnchors: Map<string, THREE.Group>;
   seatTableAnchors: Map<string, THREE.Group>;
   updateDailySpecialBoard: (specialId: DailySpecialId) => void;
+  setDriveThruOpen: (open: boolean) => void;
 }
 
 // === SHARED UNIT GEOMETRIES (Low VRAM + InstancedMesh Ready) ===
@@ -59,10 +60,6 @@ interface Bucket {
   matrices: THREE.Matrix4[];
 }
 
-/**
- * Automatically groups ALL static primitives sharing the same (geometry, material, shadow flags)
- * into a single InstancedMesh, slashing draw calls from 600+ down to ~70!
- */
 class StaticMeshBatcher {
   private buckets = new Map<string, Bucket>();
   private matIds = new WeakMap<object, number>();
@@ -367,6 +364,7 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     roughness: 0.3,
   });
   const yellowPropMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.42 });
+  const thresholdMat = new THREE.MeshStandardMaterial({ color: '#c4b8a6', roughness: 0.6 });
   const fakeAoMat = new THREE.MeshBasicMaterial({
     map: createFakeAoTexture(),
     transparent: true,
@@ -378,7 +376,7 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     batch.add(UNIT_PLANE, fakeAoMat, x, y, z, w, d, 1, false, false, -Math.PI / 2, 0, 0);
   };
 
-  // Helper: Furniture-grade Kitchen Cabinet (recessed toe-kick, doors, overhanging hairline steel top, handles!)
+  // Helper: Furniture-grade Kitchen Cabinet
   const addKitchenCabinet = (
     w: number,
     d: number,
@@ -409,7 +407,7 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     }
   };
 
-  // Helper: Low-poly Roadside Tree (100% batched!)
+  // Helper: Low-poly Roadside Tree (batched)
   const treeTrunkMat = new THREE.MeshStandardMaterial({ color: '#6b4d38', roughness: 0.9 });
   const treeLeafMat = new THREE.MeshStandardMaterial({ color: '#5ca058', roughness: 0.8 });
   const treeLeafDarkMat = new THREE.MeshStandardMaterial({ color: '#498849', roughness: 0.82 });
@@ -437,7 +435,7 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     }
   };
 
-  // Helper: Low-poly Roadside Car (shared glass & wheels batched!)
+  // Helper: Low-poly Roadside Car (batched)
   const carGlassMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.16, metalness: 0.4 });
   const carWheelMat = new THREE.MeshStandardMaterial({ color: '#1f2329', roughness: 0.85 });
   const tmpParent = new THREE.Object3D();
@@ -513,7 +511,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     }
   };
 
-  // Helper: Terrazzo Stool (batched!)
   const addTerrazzoStool = (x: number, z: number, height = 0.46) => {
     addFakeAo(x, z, 0.7, 0.7);
     addCyl(0.4, 0.08, x, 0.04, z, blackCushionMat, false, false, 'mid');
@@ -521,7 +518,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     addCyl(0.46, 0.07, x, height - 0.03, z, blackCushionMat, false, true, 'high');
   };
 
-  // Helper: Pink-Leg Camel High Stool (batched!)
   const addPinkCamelStool = (x: number, z: number) => {
     addFakeAo(x, z, 0.56, 0.56);
     addCyl(0.34, 0.04, x, 0.02, z, pinkLegMat, false, false, 'mid');
@@ -529,7 +525,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     addCyl(0.44, 0.09, x, 0.65, z, camelLeatherMat, true, true, 'high');
   };
 
-  // Helper: Rounded Camel Faux-Leather Armchair (100% batched!)
   const addCamelArmchair = (x: number, z: number, rotY: number) => {
     addFakeAo(x, z, 0.74, 0.74);
     const cos = Math.cos(rotY);
@@ -555,7 +550,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     putBox(0.09, 0.24, 0.42, 0.2, 0.55, 0, false);
   };
 
-  // Helper: Mint-Green Cylindrical Pendant Cluster
   const addMintPendants = (x: number, z: number, count: number, spacing: number, alongZ: boolean) => {
     const half = ((count - 1) * spacing) / 2;
     for (let i = 0; i < count; i++) {
@@ -567,7 +561,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     }
   };
 
-  // Helper: Realistic Toy-Style Ingredients inside Stainless Hotel Pans (食材バット枠) on 作り台!
   const addAssemblyIngredients = (sx: number, sy: number, sz: number) => {
     const panX = sx - 0.36;
     const panOffsets = [-0.54, -0.18, 0.18, 0.54];
@@ -584,7 +577,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
       addBox(0.025, rimH, panD, panX + panW / 2, sy + rimH / 2, pz, steelMat, false, false);
 
       if (idx === 0) {
-        // Pan 0: Golden Sesame Burger Buns
         for (const [bx, by, bz] of [
           [panX - 0.05, sy + 0.035, pz - 0.02],
           [panX + 0.055, sy + 0.05, pz + 0.025],
@@ -601,7 +593,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
           }
         }
       } else if (idx === 1) {
-        // Pan 1: Layered Ruffled Green Lettuce
         const leaves: Array<[number, number, number, number, number, boolean]> = [
           [-0.05, 0.05, -0.04, 0.25, 0.25, false],
           [0.04, 0.072, 0.03, -0.22, 0.85, true],
@@ -626,7 +617,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
           );
         }
       } else if (idx === 2) {
-        // Pan 2: Round Tomato Slices with Juicy Cross-Section Texture
         const slices: Array<[number, number, number, number]> = [
           [-0.04, 0.048, -0.03, 0.06],
           [0.04, 0.068, 0.03, -0.12],
@@ -636,7 +626,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
           addCyl(0.19, 0.026, panX + ox, sy + oy, pz + oz, tomatoMatArray, false, false, 'high', tilt, ox * 8, -tilt * 0.6);
         }
       } else {
-        // Pan 3: Offset Stacked Golden Cheddar Cheese Slices
         const slices: Array<[number, number, number, number]> = [
           [-0.02, 0.042, -0.01, 0.15],
           [0.02, 0.06, 0.01, -0.22],
@@ -649,7 +638,6 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
       }
     });
 
-    // Warm honey-oak cutting board + little stainless spatula prop
     addBox(0.68, 0.045, 1.24, sx + 0.16, sy + 0.02, sz, cuttingBoardMat, false, true);
     addBox(0.12, 0.012, 0.16, sx + 0.3, sy + 0.048, sz + 0.42, chromeHandleMat, false, false);
     addBox(0.035, 0.022, 0.18, sx + 0.3, sy + 0.055, sz + 0.56, darkCharcoalMat, false, false);
@@ -657,326 +645,387 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
 
   // === 1. ROADSIDE EXTERIOR: PARKING LOT, CARS, DRIVE-THRU LANE & TREES ===
   const meadowMat = new THREE.MeshStandardMaterial({ color: '#9ec47d', roughness: 0.94 });
-  batch.add(UNIT_PLANE, meadowMat, STORE_WIDTH / 2, -0.09, STORE_HEIGHT / 2, 76, 56, 1, false, true, -Math.PI / 2);
+  batch.add(UNIT_PLANE, meadowMat, STORE_WIDTH / 2, -0.09, STORE_HEIGHT / 2, 84, 62, 1, false, true, -Math.PI / 2);
 
   const parkingMat = new THREE.MeshStandardMaterial({ map: createParkingLotTexture(), roughness: 0.88 });
-  batch.add(UNIT_PLANE, parkingMat, STORE_WIDTH / 2 + 1, -0.03, -4.6, 34, 8.8, 1, false, true, -Math.PI / 2);
-  batch.add(UNIT_PLANE, parkingMat, STORE_WIDTH + 4.4, -0.03, STORE_HEIGHT / 2 - 1, 8.5, 22, 1, false, true, -Math.PI / 2);
+  batch.add(UNIT_PLANE, parkingMat, STORE_WIDTH / 2 + 1, -0.03, -4.6, 38, 8.8, 1, false, true, -Math.PI / 2);
+  batch.add(UNIT_PLANE, parkingMat, STORE_WIDTH + 4.4, -0.03, STORE_HEIGHT / 2 - 1, 8.5, 25, 1, false, true, -Math.PI / 2);
 
   const driveThruMat = new THREE.MeshStandardMaterial({ map: createDriveThruLaneTexture(), roughness: 0.88 });
-  batch.add(UNIT_PLANE, driveThruMat, -2.6, -0.025, 6.2, 4.8, 22, 1, false, true, -Math.PI / 2);
+  batch.add(UNIT_PLANE, driveThruMat, -2.6, -0.025, 8.2, 4.8, 25, 1, false, true, -Math.PI / 2);
 
-  addBox(0.16, 2.0, 0.16, -5.2, 1.0, 9.5, darkSteelMat, true, false);
+  addBox(0.16, 2.0, 0.16, -5.2, 1.0, 11.8, darkSteelMat, true, false);
   const dtSignMat = new THREE.MeshStandardMaterial({
     map: createSignTexture('DRIVE THRU 🍔', '#272a30', '#fef08a', '#f2c324', 384, 128),
     roughness: 0.45,
   });
-  addBox(0.14, 0.78, 1.9, -5.2, 1.85, 9.5, dtSignMat, true, false);
+  addBox(0.14, 0.78, 1.9, -5.2, 1.85, 11.8, dtSignMat, true, false);
 
-  addLowPolyCar(8.4, -3.1, Math.PI, '#f4f5f7', true);
-  addLowPolyCar(13.2, -3.2, Math.PI + 0.04, '#c83e3b', false);
-  addLowPolyCar(18.6, -3.1, Math.PI - 0.05, '#cbd5e1', false);
-  addLowPolyCar(STORE_WIDTH + 3.4, 2.1, -Math.PI / 2, '#3b5170', true);
-  addLowPolyCar(-2.5, 5.9, 0, '#f3ebd8', false);
+  addLowPolyCar(9.5, -3.1, Math.PI, '#f4f5f7', true);
+  addLowPolyCar(15.2, -3.2, Math.PI + 0.04, '#c83e3b', false);
+  addLowPolyCar(21.4, -3.1, Math.PI - 0.05, '#cbd5e1', false);
+  addLowPolyCar(STORE_WIDTH + 3.4, 2.8, -Math.PI / 2, '#3b5170', true);
+  // Note: West Drive-Thru lane is kept clear for dynamic 3+ player Drive-Thru cars!
 
-  addRoadsideTree(4.6, -2.5, 0.95);
-  addRoadsideTree(16.0, -2.4, 1.0);
-  addRoadsideTree(21.6, -2.5, 0.9);
-  addRoadsideTree(-5.4, 2.0, 0.95);
-  addRoadsideTree(-5.4, 13.5, 0.9);
-  addRoadsideTree(STORE_WIDTH + 3.2, 10.6, 0.95);
+  addRoadsideTree(5.2, -2.5, 0.95);
+  addRoadsideTree(18.6, -2.4, 1.0);
+  addRoadsideTree(25.2, -2.5, 0.9);
+  addRoadsideTree(-5.4, 2.4, 0.95);
+  addRoadsideTree(-5.4, 16.0, 0.9);
+  addRoadsideTree(STORE_WIDTH + 3.2, 13.0, 0.95);
 
-  // === 2. INTERIOR FLOORS ===
+  // === 2. INTERIOR FLOORS (Expanded Spacious 26x18 Footprint!) ===
   addBox(STORE_WIDTH + 0.4, 0.16, STORE_HEIGHT + 0.4, STORE_WIDTH / 2, -0.09, STORE_HEIGHT / 2, darkCharcoalMat, false, true);
 
-  const hallFloorMat = new THREE.MeshStandardMaterial({ map: createHallFloorTexture(11, 7.5), roughness: 0.62 });
+  // Seamless Warm-Greige Dining Hall Tiles across entire footprint
+  const hallFloorMat = new THREE.MeshStandardMaterial({ map: createHallFloorTexture(13, 9), roughness: 0.62 });
   batch.add(UNIT_PLANE, hallFloorMat, STORE_WIDTH / 2, 0.0, STORE_HEIGHT / 2, STORE_WIDTH, STORE_HEIGHT, 1, false, true, -Math.PI / 2);
 
-  const kitchenFloorMat = new THREE.MeshStandardMaterial({ map: createKitchenFloorTexture(8, 5), roughness: 0.7 });
-  batch.add(UNIT_PLANE, kitchenFloorMat, 8.55, 0.004, 9.95, 17.1, 10.1, 1, false, true, -Math.PI / 2);
+  // Expanded Kitchen & Backroom Non-Slip Floor (x: 0..19.5, z: 7.0..18.0)
+  const kitchenFloorMat = new THREE.MeshStandardMaterial({ map: createKitchenFloorTexture(9, 6), roughness: 0.7 });
+  batch.add(UNIT_PLANE, kitchenFloorMat, 9.75, 0.004, 12.5, 19.5, 11.0, 1, false, true, -Math.PI / 2);
 
-  const drinkFloorMat = new THREE.MeshStandardMaterial({ map: createKitchenFloorTexture(2, 1), roughness: 0.7 });
-  batch.add(UNIT_PLANE, drinkFloorMat, 1.725, 0.005, 3.85, 3.45, 2.3, 1, false, true, -Math.PI / 2);
+  // Expanded Upper-Left Drink & Ice Bay Floor (x: 0..4.4, z: 2.8..7.0)
+  const drinkFloorMat = new THREE.MeshStandardMaterial({ map: createKitchenFloorTexture(2.5, 2.2), roughness: 0.7 });
+  batch.add(UNIT_PLANE, drinkFloorMat, 2.2, 0.005, 4.9, 4.4, 4.2, 1, false, true, -Math.PI / 2);
 
+  // South-East Restroom Floor (x: 21.0..26.0, z: 13.4..18.0)
   const restroomFloorMat = new THREE.MeshStandardMaterial({ map: createRestroomFloorTexture(), roughness: 0.65 });
-  batch.add(UNIT_PLANE, restroomFloorMat, 19.55, 0.005, 12.85, 4.9, 4.3, 1, false, true, -Math.PI / 2);
+  batch.add(UNIT_PLANE, restroomFloorMat, 23.5, 0.005, 15.7, 5.0, 4.6, 1, false, true, -Math.PI / 2);
 
-  // === 3. EXTERIOR WALLS, GLASS WINDOWS, VESTIBULES & WALL BASEBOARDS (巾木) ===
+  // Subtle floor threshold strips marking BOTH wide Kitchen <-> Hall Passages!
+  // Passage #1 (West, left of white order counter: x=4.45..7.05, z=7.0)
+  addBox(2.5, 0.014, 0.24, 5.75, 0.008, 7.0, thresholdMat, false, true);
+  // Passage #2 (East, right of Neko Café L-counter: x=19.1..21.4, z=7.0 & south rear pass z=9.6)
+  addBox(0.24, 0.014, 2.5, 19.45, 0.008, 9.6, thresholdMat, false, true);
+  addBox(2.15, 0.014, 0.24, 20.25, 0.008, 7.0, thresholdMat, false, true);
+
+  // === 3. EXTERIOR WALLS, GLASS WINDOWS, VESTIBULES & BASEBOARDS ===
+  // North Wall + NW Vestibule (x: 0..3.6)
   addBox(0.6, 2.55, 0.28, 0.3, 1.275, 0, darkCharcoalMat);
-  addBox(0.5, 2.55, 0.28, 3.25, 1.275, 0, darkCharcoalMat);
-  addBox(2.4, 0.35, 0.28, 1.8, 2.38, 0, darkCharcoalMat);
+  addBox(0.5, 2.55, 0.28, 3.45, 1.275, 0, darkCharcoalMat);
+  addBox(2.6, 0.35, 0.28, 1.9, 2.38, 0, darkCharcoalMat);
   addBox(0.55, 2.15, 0.06, 0.88, 1.08, 0, glassMat, false, false);
-  addBox(0.55, 2.15, 0.06, 2.72, 1.08, 0, glassMat, false, false);
-  addBox(1.8, 0.025, 1.2, 1.7, 0.014, 1.2, darkCharcoalMat, false, true);
+  addBox(0.55, 2.15, 0.06, 2.92, 1.08, 0, glassMat, false, false);
+  addBox(1.9, 0.025, 1.25, 1.8, 0.014, 1.25, darkCharcoalMat, false, true);
 
-  // NW Vestibule
-  addBox(3.4, 0.85, 0.14, 1.7, 0.425, 2.65, lightWoodMat);
-  addBox(3.42, 0.12, 0.18, 1.7, 0.06, 2.65, darkCharcoalMat, false, true);
-  addBox(3.3, 1.2, 0.06, 1.7, 1.45, 2.65, glassMat, false, false);
-  addBox(0.14, 2.35, 0.72, 3.4, 1.175, 0.36, lightWoodMat);
-  addBox(0.18, 0.12, 0.76, 3.4, 0.06, 0.36, darkCharcoalMat, false, true);
-  addBox(0.14, 0.85, 0.55, 3.4, 0.425, 2.4, lightWoodMat);
-  addBox(0.18, 0.12, 0.58, 3.4, 0.06, 2.4, darkCharcoalMat, false, true);
+  // NW Vestibule partitions
+  addBox(3.6, 0.85, 0.14, 1.8, 0.425, 2.75, lightWoodMat);
+  addBox(3.62, 0.12, 0.18, 1.8, 0.06, 2.75, darkCharcoalMat, false, true);
+  addBox(3.5, 1.2, 0.06, 1.8, 1.45, 2.75, glassMat, false, false);
+  addBox(0.14, 2.35, 0.72, 3.6, 1.175, 0.36, lightWoodMat);
+  addBox(0.18, 0.12, 0.76, 3.6, 0.06, 0.36, darkCharcoalMat, false, true);
+  addBox(0.14, 0.85, 0.55, 3.6, 0.425, 2.5, lightWoodMat);
+  addBox(0.18, 0.12, 0.58, 3.6, 0.06, 2.5, darkCharcoalMat, false, true);
 
-  for (const px of [3.55, 6.1, 11.4, 16.05, 21.85]) {
+  // North Glass Wall span (x: 3.7 .. 26.0)
+  for (const px of [3.75, 7.1, 13.0, 18.9, 25.85]) {
     addBox(0.36, 2.55, 0.32, px, 1.275, 0, warmWoodPillarMat);
     addBox(0.42, 0.15, 0.38, px, 0.075, 0, darkCharcoalMat, false, true);
   }
-  addBox(18.5, 0.28, 0.26, 12.75, 0.14, 0, wallCreamMat);
-  addBox(18.5, 0.13, 0.32, 12.75, 0.065, 0.03, darkCharcoalMat, false, true);
-  addBox(18.6, 0.32, 0.34, 12.75, 2.42, 0, darkCharcoalMat);
-  addBox(18.2, 1.98, 0.06, 12.75, 1.27, 0, glassMat, false, false);
+  addBox(22.3, 0.28, 0.26, 14.85, 0.14, 0, wallCreamMat);
+  addBox(22.3, 0.13, 0.32, 14.85, 0.065, 0.03, darkCharcoalMat, false, true);
+  addBox(22.4, 0.32, 0.34, 14.85, 2.42, 0, darkCharcoalMat);
+  addBox(22.0, 1.98, 0.06, 14.85, 1.27, 0, glassMat, false, false);
 
-  // West Wall + Drive-Thru Sliding Window + Baseboards
-  addBox(0.28, 2.35, 4.9, 0, 1.175, 2.45, wallCreamMat);
-  addBox(0.34, 0.14, 4.9, 0.03, 0.07, 2.45, darkCharcoalMat, false, true);
-  addBox(0.3, 0.82, 2.0, 0, 0.41, 5.9, darkCharcoalMat);
-  addBox(0.3, 0.4, 2.0, 0, 2.15, 5.9, darkCharcoalMat);
-  addBox(0.08, 1.15, 1.9, 0, 1.4, 5.9, glassMat, false, false);
-  addBox(1.35, 0.14, 2.6, -0.7, 2.1, 5.9, darkCharcoalMat);
-  const dtWindowSign = new THREE.MeshStandardMaterial({
-    map: createSignTexture('受けとり窓口', '#f2c324', '#272a30', '#ffffff', 256, 72),
-    roughness: 0.45,
+  // West Wall + Drive-Thru Sliding Window (z: 7.5..9.6)
+  addBox(0.28, 2.35, 7.45, 0, 1.175, 3.725, wallCreamMat);
+  addBox(0.34, 0.14, 7.45, 0.03, 0.07, 3.725, darkCharcoalMat, false, true);
+  addBox(0.3, 0.82, 2.15, 0, 0.41, 8.55, darkCharcoalMat);
+  addBox(0.3, 0.4, 2.15, 0, 2.15, 8.55, darkCharcoalMat);
+  addBox(0.08, 1.15, 2.05, 0, 1.4, 8.55, glassMat, false, false);
+  addBox(0.54, 0.14, 2.55, -0.32, 2.1, 8.55, darkCharcoalMat);
+  // Dynamic Drive-Thru Open / Closed Shutter & Delivery Floor Guide
+  const dtClosedGroup = new THREE.Group();
+  const shutterMesh = new THREE.Mesh(UNIT_BOX, darkSteelMat);
+  shutterMesh.position.set(0.02, 1.4, 8.55);
+  shutterMesh.scale.set(0.14, 1.14, 2.02);
+  dtClosedGroup.add(shutterMesh);
+  const dtClosedSignMat = new THREE.MeshStandardMaterial({
+    map: createSignTexture('DT休業 (3人〜)', '#475569', '#e2e8f0', '#94a3b8', 256, 72),
+    roughness: 0.5,
   });
-  addBox(0.08, 0.34, 1.7, -1.36, 2.1, 5.9, dtWindowSign, false, false);
-  addBox(0.28, 1.95, 5.2, 0, 0.975, 9.5, wallCreamMat);
-  addBox(0.34, 0.14, 5.2, 0.03, 0.07, 9.5, darkCharcoalMat, false, true);
-  addBox(0.28, 0.72, 2.9, 0, 0.36, 13.55, wallCreamMat);
+  const dtClosedSign = new THREE.Mesh(UNIT_BOX, dtClosedSignMat);
+  dtClosedSign.position.set(-0.6, 2.1, 8.55);
+  dtClosedSign.scale.set(0.08, 0.34, 1.75);
+  dtClosedGroup.add(dtClosedSign);
+  const dtClosedInsideSign = new THREE.Mesh(UNIT_BOX, dtClosedSignMat);
+  dtClosedInsideSign.position.set(0.12, 1.4, 8.55);
+  dtClosedInsideSign.scale.set(0.05, 0.36, 1.55);
+  dtClosedGroup.add(dtClosedInsideSign);
+  root.add(dtClosedGroup);
 
-  // East Wall + East Vestibule + Orange Pop Wall Art + Baseboards
-  addBox(0.28, 0.3, 4.0, STORE_WIDTH, 0.15, 2.0, wallCreamMat);
-  addBox(0.34, 0.14, 4.0, STORE_WIDTH - 0.03, 0.07, 2.0, darkCharcoalMat, false, true);
-  addBox(0.28, 0.32, 4.0, STORE_WIDTH, 2.38, 2.0, darkCharcoalMat);
-  addBox(0.06, 1.92, 3.8, STORE_WIDTH, 1.26, 2.0, glassMat, false, false);
+  const dtOpenGroup = new THREE.Group();
+  const dtOpenSignMat = new THREE.MeshStandardMaterial({
+    map: createSignTexture('🚗 DT OPEN', '#0284c7', '#ffffff', '#fde047', 256, 72),
+    roughness: 0.35,
+    emissive: '#0369a1',
+    emissiveIntensity: 0.35,
+  });
+  const dtOpenSign = new THREE.Mesh(UNIT_BOX, dtOpenSignMat);
+  dtOpenSign.position.set(-0.6, 2.1, 8.55);
+  dtOpenSign.scale.set(0.08, 0.34, 1.75);
+  dtOpenGroup.add(dtOpenSign);
+  const dtOpenInsideSign = new THREE.Mesh(UNIT_BOX, dtOpenSignMat);
+  dtOpenInsideSign.position.set(0.15, 2.15, 8.55);
+  dtOpenInsideSign.scale.set(0.06, 0.34, 1.65);
+  dtOpenGroup.add(dtOpenInsideSign);
+  // Subtle sky-blue delivery-zone floor highlight right inside the Drive-Thru window
+  const dtZoneMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  });
+  const dtFloorZone = new THREE.Mesh(UNIT_PLANE, dtZoneMat);
+  dtFloorZone.rotation.x = -Math.PI / 2;
+  dtFloorZone.position.set(1.15, 0.012, 8.55);
+  dtFloorZone.scale.set(1.85, 2.4, 1);
+  dtOpenGroup.add(dtFloorZone);
+  dtOpenGroup.visible = false;
+  root.add(dtOpenGroup);
+  addBox(0.28, 1.95, 5.4, 0, 0.975, 12.35, wallCreamMat);
+  addBox(0.34, 0.14, 5.4, 0.03, 0.07, 12.35, darkCharcoalMat, false, true);
+  addBox(0.28, 0.72, 2.95, 0, 0.36, 16.52, wallCreamMat);
 
-  addBox(3.2, 0.85, 0.16, 20.4, 0.425, 4.15, lightWoodMat);
-  addBox(3.22, 0.12, 0.2, 20.4, 0.06, 4.15, darkCharcoalMat, false, true);
-  addBox(3.1, 1.15, 0.06, 20.4, 1.42, 4.15, glassMat, false, false);
-  addBox(3.2, 0.85, 0.16, 20.4, 0.425, 7.25, lightWoodMat);
-  addBox(3.22, 0.12, 0.2, 20.4, 0.06, 7.25, darkCharcoalMat, false, true);
-  addBox(3.1, 1.15, 0.06, 20.4, 1.42, 7.25, glassMat, false, false);
-  addBox(1.4, 0.025, 1.8, 20.4, 0.014, 5.7, darkCharcoalMat, false, true);
+  // East Wall + East Vestibule (z: 5.5..8.7) + Orange Pop Wall Art
+  addBox(0.28, 0.3, 5.5, STORE_WIDTH, 0.15, 2.75, wallCreamMat);
+  addBox(0.34, 0.14, 5.5, STORE_WIDTH - 0.03, 0.07, 2.75, darkCharcoalMat, false, true);
+  addBox(0.28, 0.32, 5.5, STORE_WIDTH, 2.38, 2.75, darkCharcoalMat);
+  addBox(0.06, 1.92, 5.3, STORE_WIDTH, 1.26, 2.75, glassMat, false, false);
 
-  addBox(0.28, 2.15, 3.5, STORE_WIDTH, 1.075, 9.0, wallCreamMat);
-  addBox(0.34, 0.14, 3.5, STORE_WIDTH - 0.03, 0.07, 9.0, darkCharcoalMat, false, true);
-  addBox(0.08, 1.28, 3.1, STORE_WIDTH - 0.16, 1.32, 9.0, orangeArtMat, false, false);
-  addBox(0.28, 0.85, 4.3, STORE_WIDTH, 0.425, 12.85, wallCreamMat);
+  addBox(3.2, 0.85, 0.16, 24.4, 0.425, 5.5, lightWoodMat);
+  addBox(3.22, 0.12, 0.2, 24.4, 0.06, 5.5, darkCharcoalMat, false, true);
+  addBox(3.1, 1.15, 0.06, 24.4, 1.42, 5.5, glassMat, false, false);
+  addBox(3.2, 0.85, 0.16, 24.4, 0.425, 8.7, lightWoodMat);
+  addBox(3.22, 0.12, 0.2, 24.4, 0.06, 8.7, darkCharcoalMat, false, true);
+  addBox(3.1, 1.15, 0.06, 24.4, 1.42, 8.7, glassMat, false, false);
+  addBox(1.4, 0.025, 1.9, 24.4, 0.014, 7.1, darkCharcoalMat, false, true);
+
+  addBox(0.28, 2.15, 4.7, STORE_WIDTH, 1.075, 11.05, wallCreamMat);
+  addBox(0.34, 0.14, 4.7, STORE_WIDTH - 0.03, 0.07, 11.05, darkCharcoalMat, false, true);
+  addBox(0.08, 1.32, 3.4, STORE_WIDTH - 0.16, 1.34, 11.0, orangeArtMat, false, false);
+  addBox(0.28, 0.85, 4.6, STORE_WIDTH, 0.425, 15.7, wallCreamMat);
 
   // South Exterior Wall (Cutaway Height 0.42)
-  addBox(9.1, 0.42, 0.28, 4.55, 0.21, STORE_HEIGHT, darkCharcoalMat);
-  addBox(10.7, 0.42, 0.28, 16.65, 0.21, STORE_HEIGHT, darkCharcoalMat);
-  addBox(2.2, 0.06, 0.34, 10.2, 0.03, STORE_HEIGHT, steelMat, false, true);
+  addBox(11.4, 0.42, 0.28, 5.7, 0.21, STORE_HEIGHT, darkCharcoalMat);
+  addBox(12.2, 0.42, 0.28, 19.9, 0.21, STORE_HEIGHT, darkCharcoalMat);
+  addBox(2.4, 0.06, 0.34, 12.6, 0.03, STORE_HEIGHT, steelMat, false, true);
 
   // === 4. STRUCTURAL LIGHT-WOOD COLUMN & MINT PENDANT LIGHTS ===
-  addFakeAo(16.18, 2.18, 1.0, 1.0);
-  addBox(0.54, 2.55, 0.54, 16.18, 1.275, 2.18, warmWoodPillarMat);
-  addBox(0.58, 0.16, 0.58, 16.18, 0.08, 2.18, darkCharcoalMat, false, true);
+  addFakeAo(18.6, 2.8, 1.0, 1.0);
+  addBox(0.54, 2.55, 0.54, 18.6, 1.275, 2.8, warmWoodPillarMat);
+  addBox(0.58, 0.16, 0.58, 18.6, 0.08, 2.8, darkCharcoalMat, false, true);
 
-  addMintPendants(7.8, 0.55, 3, 0.9, false);
-  addMintPendants(18.5, 0.55, 3, 0.85, false);
-  addMintPendants(16.18, 3.15, 3, 0.38, true);
+  addMintPendants(9.0, 0.55, 3, 1.0, false);
+  addMintPendants(22.2, 0.55, 3, 0.9, false);
+  addMintPendants(18.6, 3.75, 3, 0.38, true);
 
-  // === 5. CENTER L-SHAPED TWO-TONE MAIN COUNTER & LIVING PROPS ===
-  addFakeAo(8.05, 4.85, 7.1, 1.48);
-  addBox(6.42, 0.14, 0.82, 8.05, 0.07, 4.85, darkCharcoalMat, false, true);
-  addBox(6.5, 0.68, 0.9, 8.05, 0.48, 4.85, pureWhiteMat, true, true);
-  addBox(6.66, 0.085, 1.04, 8.05, 0.86, 4.85, pureWhiteMat, true, true);
-  addBox(0.03, 0.68, 0.93, 7.15, 0.48, 4.85, kickboardMat, false, false);
-  addBox(0.03, 0.68, 0.93, 9.25, 0.48, 4.85, kickboardMat, false, false);
+  // === 5. CENTER L-SHAPED TWO-TONE MAIN COUNTER (x: 7.1 .. 19.0, z = 7.0) ===
+  // Left Order Counter (White body + overhanging top + recessed plinth, x: 7.15..14.0)
+  addFakeAo(10.58, 7.0, 7.45, 1.52);
+  addBox(6.75, 0.14, 0.82, 10.58, 0.07, 7.0, darkCharcoalMat, false, true);
+  addBox(6.85, 0.68, 0.9, 10.58, 0.48, 7.0, pureWhiteMat, true, true);
+  addBox(7.0, 0.085, 1.04, 10.58, 0.86, 7.0, pureWhiteMat, true, true);
+  addBox(0.03, 0.68, 0.93, 9.5, 0.48, 7.0, kickboardMat, false, false);
+  addBox(0.03, 0.68, 0.93, 11.7, 0.48, 7.0, kickboardMat, false, false);
 
-  addBox(0.42, 1.56, 0.52, 4.72, 0.78, 4.85, yellowPopMat);
-  addBox(0.46, 0.14, 0.56, 4.72, 0.07, 4.85, darkCharcoalMat, false, true);
-  addBox(0.36, 1.56, 0.5, 11.32, 0.78, 4.85, yellowPopMat);
-  addBox(0.4, 0.14, 0.54, 11.32, 0.07, 4.85, darkCharcoalMat, false, true);
+  // Yellow Pop Typography Pillars flanking Order Counter
+  addBox(0.42, 1.56, 0.52, 7.18, 0.78, 7.0, yellowPopMat);
+  addBox(0.46, 0.14, 0.56, 7.18, 0.07, 7.0, darkCharcoalMat, false, true);
+  addBox(0.36, 1.56, 0.5, 14.0, 0.78, 7.0, yellowPopMat);
+  addBox(0.4, 0.14, 0.54, 14.0, 0.07, 7.0, darkCharcoalMat, false, true);
 
-  addBox(6.2, 0.16, 0.18, 8.05, 0.96, 4.46, charcoalTileMat, false, false);
-  addBox(6.05, 0.34, 0.06, 8.05, 1.07, 4.46, menuBoardMaterial, false, false, -0.62, 0, 0);
+  // Angled countertop 6-panel digital menu strip + illuminated North upper menu board
+  addBox(6.4, 0.16, 0.18, 10.6, 0.96, 6.62, charcoalTileMat, false, false);
+  addBox(6.25, 0.34, 0.06, 10.6, 1.07, 6.62, menuBoardMaterial, false, false, -0.62, 0, 0);
 
-  addBox(7.6, 0.94, 0.16, 9.6, 2.74, 0.14, charcoalTileMat, false, false);
-  addBox(7.2, 0.78, 0.08, 9.6, 2.74, 0.24, menuBoardMaterial, false, false, 0.18, 0, 0);
-  addBox(0.28, 0.85, 0.9, 11.2, 0.425, 4.85, charcoalTileMat);
+  addBox(8.4, 0.94, 0.16, 11.6, 2.74, 0.14, charcoalTileMat, false, false);
+  addBox(8.0, 0.78, 0.08, 11.6, 2.74, 0.24, menuBoardMaterial, false, false, 0.18, 0, 0);
+  addBox(0.28, 0.85, 0.9, 13.86, 0.425, 7.0, charcoalTileMat);
 
-  // Counter-edge lifestyle props (napkin dispenser, straw caddy, stacked red trays)
-  addBox(0.22, 0.26, 0.14, 5.2, 1.03, 4.86, chromeHandleMat, false, false);
-  addBox(0.16, 0.18, 0.155, 5.2, 1.04, 4.86, pureWhiteMat, false, false);
-  addBox(0.2, 0.12, 0.18, 5.5, 0.96, 4.92, darkCharcoalMat, false, false);
-  addCyl(0.04, 0.16, 5.46, 1.04, 4.92, redAccentMat, false, false, 'low');
-  addCyl(0.04, 0.15, 5.53, 1.03, 4.92, yellowPropMat, false, false, 'low');
+  // Counter-edge lifestyle props (napkin holder, straw caddy, stacked red trays)
+  addBox(0.22, 0.26, 0.14, 7.55, 1.03, 7.02, chromeHandleMat, false, false);
+  addBox(0.16, 0.18, 0.155, 7.55, 1.04, 7.02, pureWhiteMat, false, false);
+  addBox(0.2, 0.12, 0.18, 7.85, 0.96, 7.08, darkCharcoalMat, false, false);
+  addCyl(0.04, 0.16, 7.81, 1.04, 7.08, redAccentMat, false, false, 'low');
+  addCyl(0.04, 0.15, 7.88, 1.03, 7.08, yellowPropMat, false, false, 'low');
   for (let t = 0; t < 3; t++) {
-    addBox(0.56, 0.025, 0.38, 10.92, 0.918 + t * 0.028, 5.02, redAccentMat, false, false);
+    addBox(0.56, 0.025, 0.38, 13.52, 0.918 + t * 0.028, 7.18, redAccentMat, false, false);
   }
 
-  // Right L-Shaped Neko Café Pickup Counter
-  addFakeAo(13.78, 4.85, 5.2, 1.48);
-  addFakeAo(15.65, 6.0, 1.45, 2.0);
-  addBox(4.58, 0.14, 0.82, 13.78, 0.07, 4.85, darkCharcoalMat, false, true);
-  addBox(4.65, 0.68, 0.9, 13.78, 0.48, 4.85, terracottaTileMat, true, true);
-  addBox(4.78, 0.085, 1.04, 13.78, 0.86, 4.85, pureWhiteMat, true, true);
+  // Right L-Shaped Neko Café Pickup Counter (x: 14.12..19.0, z = 7.0 curving South to z = 8.9)
+  addFakeAo(16.56, 7.0, 5.4, 1.5);
+  addFakeAo(18.58, 8.15, 1.48, 2.05);
+  addBox(4.8, 0.14, 0.82, 16.56, 0.07, 7.0, darkCharcoalMat, false, true);
+  addBox(4.88, 0.68, 0.9, 16.56, 0.48, 7.0, terracottaTileMat, true, true);
+  addBox(5.0, 0.085, 1.04, 16.56, 0.86, 7.0, pureWhiteMat, true, true);
 
-  addBox(0.82, 0.14, 1.42, 15.65, 0.07, 6.0, darkCharcoalMat, false, true);
-  addBox(0.88, 0.68, 1.48, 15.65, 0.48, 6.0, terracottaTileMat, true, true);
-  addBox(1.0, 0.085, 1.58, 15.65, 0.86, 6.0, pureWhiteMat, true, true);
+  addBox(0.82, 0.14, 1.45, 18.58, 0.07, 8.15, darkCharcoalMat, false, true);
+  addBox(0.88, 0.68, 1.52, 18.58, 0.48, 8.15, terracottaTileMat, true, true);
+  addBox(1.0, 0.085, 1.62, 18.58, 0.86, 8.15, pureWhiteMat, true, true);
 
-  addBox(1.95, 0.46, 0.09, 13.85, 1.12, 4.44, nekoPanelMat);
-  addBox(1.75, 0.44, 0.1, 15.15, 1.12, 6.72, nekoCanopyMat);
+  addBox(2.0, 0.46, 0.09, 16.6, 1.12, 6.58, nekoPanelMat);
+  addBox(1.75, 0.44, 0.1, 18.08, 1.12, 8.9, nekoCanopyMat);
 
   // Mini Café Pastry Glass Showcase at corner
-  addBox(0.56, 0.06, 0.46, 15.65, 0.93, 4.85, darkCharcoalMat, false, false);
-  addBox(0.54, 0.34, 0.44, 15.65, 1.13, 4.85, pastryDomeGlassMat, false, false);
-  addCyl(0.13, 0.1, 15.53, 1.01, 4.84, bunMat, false, false, 'mid');
-  addCyl(0.13, 0.1, 15.74, 1.01, 4.86, camelLeatherMat, false, false, 'mid');
+  addBox(0.56, 0.06, 0.46, 18.58, 0.93, 7.0, darkCharcoalMat, false, false);
+  addBox(0.54, 0.34, 0.44, 18.58, 1.13, 7.0, pastryDomeGlassMat, false, false);
+  addCyl(0.13, 0.1, 18.46, 1.01, 6.99, bunMat, false, false, 'mid');
+  addCyl(0.13, 0.1, 18.67, 1.01, 7.01, camelLeatherMat, false, false, 'mid');
 
-  // Upright Round Hanging "Neko Café" Sign
-  addCyl(0.72, 0.08, 16.72, 2.25, 2.18, darkCharcoalMat, false, false, 'high', Math.PI / 2);
-  addBox(0.28, 0.06, 0.06, 16.36, 2.25, 2.18, darkCharcoalMat, false, false);
+  // Upright Round Hanging "Neko Café" Sign beside light-wood column
+  addCyl(0.72, 0.08, 19.14, 2.25, 2.8, darkCharcoalMat, false, false, 'high', Math.PI / 2);
+  addBox(0.28, 0.06, 0.06, 18.78, 2.25, 2.8, darkCharcoalMat, false, false);
   const roundGeo = new THREE.CircleGeometry(0.33, 18);
   const roundFront = new THREE.Mesh(roundGeo, nekoPanelMat);
-  roundFront.position.set(16.72, 2.25, 2.225);
+  roundFront.position.set(19.14, 2.25, 2.845);
   root.add(roundFront);
   const roundBack = new THREE.Mesh(roundGeo, nekoPanelMat);
   roundBack.rotation.y = Math.PI;
-  roundBack.position.set(16.72, 2.25, 2.135);
+  roundBack.position.set(19.14, 2.25, 2.755);
   root.add(roundBack);
 
-  // === 6. FOUR PHOTO-AUTHENTIC DINING FURNITURE ZONES ===
-  // Type 4A: North 10-Seat Window Counter + Terrazzo Stools
-  addFakeAo(10.9, 0.68, 9.6, 0.95);
-  addBox(9.4, 0.08, 0.68, 10.9, 0.76, 0.68, lightWoodMat);
-  for (const legX of [6.6, 9.5, 12.4, 15.2]) {
+  // === 6. SPACIOUS PHOTO-AUTHENTIC DINING FURNITURE ZONES ===
+  // Type 4A: North 10-Seat Window Counter (x: 7.2..17.8, z = 0.68)
+  addFakeAo(12.5, 0.68, 10.8, 0.95);
+  addBox(10.6, 0.08, 0.68, 12.5, 0.76, 0.68, lightWoodMat);
+  for (const legX of [7.6, 10.8, 14.2, 17.4]) {
     addBox(0.08, 0.74, 0.08, legX, 0.37, 0.68, darkCharcoalMat, false, false);
   }
-  for (let i = 0; i < 9; i++) {
-    addTerrazzoStool(6.65 + i * 1.02, 1.15, 0.46);
+  for (let i = 0; i < 10; i++) {
+    addTerrazzoStool(7.65 + i * 1.07, 1.18, 0.46);
   }
 
-  // Type 4B: North-East 4-Seat Window Counter + East Wall Seat
-  addFakeAo(19.0, 0.68, 4.8, 0.95);
-  addBox(4.6, 0.08, 0.68, 19.0, 0.76, 0.68, lightWoodMat);
-  addBox(0.08, 0.74, 0.08, 17.2, 0.37, 0.68, darkCharcoalMat, false, false);
-  addBox(0.08, 0.74, 0.08, 20.8, 0.37, 0.68, darkCharcoalMat, false, false);
+  // Type 4B: North-East 4-Seat Window Counter (x: 19.9..25.3, z = 0.68) + East Wall Seat
+  addFakeAo(22.6, 0.68, 5.6, 0.95);
+  addBox(5.4, 0.08, 0.68, 22.6, 0.76, 0.68, lightWoodMat);
+  addBox(0.08, 0.74, 0.08, 20.4, 0.37, 0.68, darkCharcoalMat, false, false);
+  addBox(0.08, 0.74, 0.08, 24.8, 0.37, 0.68, darkCharcoalMat, false, false);
   for (let i = 0; i < 4; i++) {
-    addTerrazzoStool(17.25 + i * 1.12, 1.15, 0.46);
+    addTerrazzoStool(20.65 + i * 1.25, 1.18, 0.46);
   }
-  addFakeAo(21.15, 2.55, 0.9, 2.0);
-  addBox(0.62, 0.08, 1.75, 21.15, 0.74, 2.55, lightWoodMat);
-  addCamelArmchair(20.6, 2.15, Math.PI / 2);
-  addCamelArmchair(20.6, 2.95, Math.PI / 2);
+  addFakeAo(25.15, 3.15, 0.9, 2.3);
+  addBox(0.62, 0.08, 2.1, 25.15, 0.74, 3.15, lightWoodMat);
+  addCamelArmchair(24.55, 2.65, Math.PI / 2);
+  addCamelArmchair(24.55, 3.65, Math.PI / 2);
 
-  // Type 2: Long Speckled-Stone High Counter Table + Camel & Pastel-Pink High Stools
-  addFakeAo(10.6, 2.08, 4.1, 1.25);
-  addBox(3.15, 0.08, 0.68, 10.6, 0.96, 2.08, speckledTopMat);
-  addCyl(0.68, 0.08, 9.02, 0.96, 2.08, speckledTopMat, true, true, 'high');
-  addCyl(0.68, 0.08, 12.18, 0.96, 2.08, speckledTopMat, true, true, 'high');
-  for (const lx of [9.35, 10.6, 11.85]) {
-    addBox(0.06, 0.94, 0.06, lx, 0.47, 1.84, darkSteelMat, false, false);
-    addBox(0.06, 0.94, 0.06, lx, 0.47, 2.32, darkSteelMat, false, false);
+  // Type 2: Long Speckled-Stone High Counter Table (x = 11.4, z = 3.35) + Camel & Pink Stools
+  addFakeAo(11.4, 3.35, 4.2, 1.25);
+  addBox(3.2, 0.08, 0.68, 11.4, 0.96, 3.35, speckledTopMat);
+  addCyl(0.68, 0.08, 9.8, 0.96, 3.35, speckledTopMat, true, true, 'high');
+  addCyl(0.68, 0.08, 13.0, 0.96, 3.35, speckledTopMat, true, true, 'high');
+  for (const lx of [10.1, 11.4, 12.7]) {
+    addBox(0.06, 0.94, 0.06, lx, 0.47, 3.11, darkSteelMat, false, false);
+    addBox(0.06, 0.94, 0.06, lx, 0.47, 3.59, darkSteelMat, false, false);
   }
-  for (const sx of [9.45, 10.22, 10.98, 11.75]) {
-    addPinkCamelStool(sx, 2.68);
-    addPinkCamelStool(sx, 1.54);
+  for (const sx of [10.22, 11.0, 11.8, 12.58]) {
+    addPinkCamelStool(sx, 3.96);
+    addPinkCamelStool(sx, 2.78);
   }
 
-  // Type 3: Light Wood Tables + Camel Armchairs & Ribbed Bench Sofa
-  addFakeAo(13.75, 2.05, 1.9, 1.2);
-  addBox(1.55, 0.08, 0.78, 13.75, 0.72, 2.05, lightWoodMat);
-  addBox(0.1, 0.7, 0.1, 13.3, 0.35, 2.05, darkSteelMat, false, false);
-  addBox(0.1, 0.7, 0.1, 14.2, 0.35, 2.05, darkSteelMat, false, false);
-  addFakeAo(13.75, 1.44, 1.8, 0.75);
-  addBox(1.58, 0.14, 0.44, 13.75, 0.4, 1.48, camelLeatherMat);
+  // Type 3: Light Wood Table + Camel Armchairs & Ribbed Bench Sofa (x = 15.8, z = 3.35)
+  addFakeAo(15.8, 3.35, 1.95, 1.2);
+  addBox(1.6, 0.08, 0.78, 15.8, 0.72, 3.35, lightWoodMat);
+  addBox(0.1, 0.7, 0.1, 15.35, 0.35, 3.35, darkSteelMat, false, false);
+  addBox(0.1, 0.7, 0.1, 16.25, 0.35, 3.35, darkSteelMat, false, false);
+  addFakeAo(15.8, 2.72, 1.85, 0.75);
+  addBox(1.62, 0.14, 0.44, 15.8, 0.4, 2.76, camelLeatherMat);
   for (let rib = 0; rib < 3; rib++) {
-    addCyl(0.12, 1.56, 13.75, 0.54 + rib * 0.11, 1.3, camelLeatherMat, false, false, 'mid', 0, 0, Math.PI / 2);
+    addCyl(0.12, 1.6, 15.8, 0.54 + rib * 0.11, 2.58, camelLeatherMat, false, false, 'mid', 0, 0, Math.PI / 2);
   }
-  addCamelArmchair(13.35, 2.68, Math.PI);
-  addCamelArmchair(14.15, 2.68, Math.PI);
+  addCamelArmchair(15.4, 3.98, Math.PI);
+  addCamelArmchair(16.2, 3.98, Math.PI);
 
-  // NW Cozy Table (seat_6)
-  addFakeAo(5.1, 2.15, 1.3, 1.1);
-  addBox(0.95, 0.08, 0.72, 5.1, 0.72, 2.15, lightWoodMat);
-  addBox(0.1, 0.7, 0.1, 5.1, 0.35, 2.15, darkSteelMat, false, false);
-  addCamelArmchair(5.1, 1.58, 0);
-  addCamelArmchair(5.1, 2.74, Math.PI);
+  // NW Cozy Table (seat_6: x = 5.5, z = 3.3)
+  addFakeAo(5.5, 3.3, 1.35, 1.15);
+  addBox(1.0, 0.08, 0.74, 5.5, 0.72, 3.3, lightWoodMat);
+  addBox(0.1, 0.7, 0.1, 5.5, 0.35, 3.3, darkSteelMat, false, false);
+  addCamelArmchair(5.5, 2.7, 0);
+  addCamelArmchair(5.5, 3.92, Math.PI);
 
-  // Type 1: East-South Red-Leg Rounded Wood Long Table + Terrazzo Stools
-  addFakeAo(20.0, 8.95, 1.55, 3.25);
-  addBox(1.05, 0.08, 1.95, 20.0, 0.72, 8.95, lightWoodMat);
-  addCyl(1.05, 0.08, 20.0, 0.72, 7.98, lightWoodMat, true, true, 'high');
-  addCyl(1.05, 0.08, 20.0, 0.72, 9.92, lightWoodMat, true, true, 'high');
+  // Type 1: East-South Red-Leg Rounded Wood Long Table + Terrazzo Stools (x = 23.8, z = 11.0)
+  addFakeAo(23.8, 11.0, 1.6, 3.35);
+  addBox(1.08, 0.08, 2.05, 23.8, 0.72, 11.0, lightWoodMat);
+  addCyl(1.08, 0.08, 23.8, 0.72, 9.98, lightWoodMat, true, true, 'high');
+  addCyl(1.08, 0.08, 23.8, 0.72, 12.02, lightWoodMat, true, true, 'high');
   for (const [lx, lz] of [
-    [19.62, 8.15],
-    [20.38, 8.15],
-    [19.62, 9.75],
-    [20.38, 9.75],
+    [23.42, 10.15],
+    [24.18, 10.15],
+    [23.42, 11.85],
+    [24.18, 11.85],
   ]) {
     addCyl(0.064, 0.7, lx, 0.35, lz, redAccentMat, false, false, 'low');
   }
-  addBox(0.76, 0.04, 0.04, 20.0, 0.16, 8.15, redAccentMat, false, false);
-  addBox(0.76, 0.04, 0.04, 20.0, 0.16, 9.75, redAccentMat, false, false);
-  for (const sz of [8.2, 8.95, 9.7]) {
-    addTerrazzoStool(19.22, sz, 0.45);
-    addTerrazzoStool(20.78, sz, 0.45);
+  addBox(0.76, 0.04, 0.04, 23.8, 0.16, 10.15, redAccentMat, false, false);
+  addBox(0.76, 0.04, 0.04, 23.8, 0.16, 11.85, redAccentMat, false, false);
+  for (const sz of [10.2, 11.0, 11.8]) {
+    addTerrazzoStool(23.0, sz, 0.45);
+    addTerrazzoStool(24.6, sz, 0.45);
   }
 
-  // === 7. KITCHEN PARTITIONS, BACKROOM & UPGRADED TOY-STYLE STATIONS ===
-  addBox(0.14, 0.85, 1.65, 3.45, 0.425, 3.65, lightWoodMat);
-  addBox(0.18, 0.12, 1.68, 3.45, 0.06, 3.65, darkCharcoalMat, false, true);
+  // === 7. SPACIOUS KITCHEN PARTITIONS, COMPACT FRIDGE & BACKROOM ===
+  // Short wood partition behind Ice machine separating Drink bay from Wide Passage #1 (x=4.38, z=2.9..5.4)
+  addBox(0.14, 0.85, 2.5, 4.38, 0.425, 4.15, lightWoodMat);
+  addBox(0.18, 0.12, 2.54, 4.38, 0.06, 4.15, darkCharcoalMat, false, true);
 
-  addBox(3.55, 0.56, 0.14, 9.35, 0.28, 7.32, charcoalTileMat);
-  addBox(3.55, 0.56, 0.14, 9.35, 0.28, 11.05, darkCharcoalMat);
-  addBox(0.14, 0.85, 3.7, 9.55, 0.425, 9.18, wallCreamMat);
-  addBox(0.18, 0.12, 3.7, 9.55, 0.06, 9.18, darkCharcoalMat, false, true);
-  addBox(0.14, 0.85, 3.7, 11.1, 0.425, 9.18, wallCreamMat);
-  addBox(0.18, 0.12, 3.7, 11.1, 0.06, 9.18, darkCharcoalMat, false, true);
+  // Partition enclosing 肉（グリル）+ 台 + そうじどうぐ (x: 9.4..13.4, z: 9.55..13.65)
+  addBox(4.0, 0.56, 0.14, 11.4, 0.28, 9.58, charcoalTileMat);
+  addBox(4.0, 0.56, 0.14, 11.4, 0.28, 13.62, darkCharcoalMat);
+  addBox(0.14, 0.85, 4.05, 11.55, 0.425, 11.6, wallCreamMat);
+  addBox(0.18, 0.12, 4.05, 11.55, 0.06, 11.6, darkCharcoalMat, false, true);
+  addBox(0.14, 0.85, 4.05, 13.35, 0.425, 11.6, wallCreamMat);
+  addBox(0.18, 0.12, 4.05, 13.35, 0.06, 11.6, darkCharcoalMat, false, true);
 
   // そうじどうぐ
-  addBox(0.42, 0.42, 0.42, 10.3, 0.21, 8.4, yellowPropMat, false, true);
-  addCyl(0.05, 1.05, 10.35, 0.65, 8.45, lightWoodMat, false, false, 'low', 0, 0, 0.18);
-  addBox(0.36, 0.52, 0.12, 10.35, 0.26, 9.8, yellowPropMat, false, true);
+  addBox(0.42, 0.42, 0.42, 12.45, 0.21, 10.75, yellowPropMat, false, true);
+  addCyl(0.05, 1.05, 12.5, 0.65, 10.8, lightWoodMat, false, false, 'low', 0, 0, 0.18);
+  addBox(0.36, 0.52, 0.12, 12.45, 0.26, 12.35, yellowPropMat, false, true);
 
-  // 南西 れいぞうこ
-  addFakeAo(4.25, 13.45, 8.1, 2.85);
-  addBox(7.65, 0.1, 2.45, 4.25, 0.05, 13.45, kickboardMat, false, true);
-  addBox(7.75, 0.5, 2.55, 4.25, 0.35, 13.45, cabinetBodyMat, true, true);
-  addBox(7.84, 0.06, 2.62, 4.25, 0.63, 13.45, stainlessTopMat, true, true);
+  // COMPACT 南西 れいぞうこ (3.2 x 1.6 compact upright/counter chiller at x=3.0, z=16.4!)
+  addFakeAo(3.0, 16.4, 3.55, 1.95);
+  addBox(3.1, 0.1, 1.5, 3.0, 0.05, 16.4, kickboardMat, false, true);
+  addBox(3.2, 0.54, 1.6, 3.0, 0.37, 16.4, cabinetBodyMat, true, true);
+  addBox(3.3, 0.065, 1.68, 3.0, 0.67, 16.4, stainlessTopMat, true, true);
   const fridgeSign = new THREE.MeshStandardMaterial({
     map: createSignTexture('❄️ れいぞうこ', '#2563eb', '#ffffff', '#dbeafe', 256, 80),
     roughness: 0.35,
   });
-  addBox(1.35, 0.44, 0.08, 2.95, 0.34, 12.14, fridgeSign, false, false);
-  batch.add(UNIT_PLANE, fridgeSign, 2.95, 0.67, 12.85, 2.1, 0.68, 1, false, false, -Math.PI / 2);
-  addBox(1.35, 0.44, 0.08, 5.2, 0.34, 12.14, steelMat, false, false);
-  addBox(0.04, 0.24, 0.04, 3.45, 0.38, 12.08, chromeHandleMat, false, false);
-  addBox(0.04, 0.24, 0.04, 4.72, 0.38, 12.08, chromeHandleMat, false, false);
+  addBox(1.3, 0.42, 0.07, 3.0, 0.36, 15.58, fridgeSign, false, false);
+  batch.add(UNIT_PLANE, fridgeSign, 3.0, 0.71, 16.4, 1.95, 0.62, 1, false, false, -Math.PI / 2);
+  addBox(0.04, 0.24, 0.04, 2.25, 0.4, 15.53, chromeHandleMat, false, false);
+  addBox(0.04, 0.24, 0.04, 3.75, 0.4, 15.53, chromeHandleMat, false, false);
 
-  // 中央右バックヤード
-  addBox(4.65, 0.56, 0.14, 14.55, 0.28, 7.36, darkCharcoalMat);
-  addBox(4.65, 0.56, 0.14, 14.55, 0.28, 10.68, wallCreamMat);
-  addBox(4.65, 0.12, 0.18, 14.55, 0.06, 10.68, darkCharcoalMat, false, true);
-  addBox(0.14, 0.85, 7.4, 12.25, 0.425, 11.05, wallCreamMat);
-  addBox(0.18, 0.12, 7.4, 12.25, 0.06, 11.05, darkCharcoalMat, false, true);
-  addBox(0.14, 0.85, 7.4, 16.9, 0.425, 11.05, wallCreamMat);
-  addBox(0.18, 0.12, 7.4, 16.9, 0.06, 11.05, darkCharcoalMat, false, true);
+  // 中央右バックヤード (z: 10.45..17.6, cleanly South of Wide Passage #2!)
+  addBox(4.6, 0.56, 0.14, 17.3, 0.28, 10.45, darkCharcoalMat);
+  addBox(4.6, 0.56, 0.14, 17.3, 0.28, 13.75, wallCreamMat);
+  addBox(4.6, 0.12, 0.18, 17.3, 0.06, 13.75, darkCharcoalMat, false, true);
+  addBox(0.14, 0.85, 7.2, 15.05, 0.425, 14.05, wallCreamMat);
+  addBox(0.18, 0.12, 7.2, 15.05, 0.06, 14.05, darkCharcoalMat, false, true);
+  addBox(0.14, 0.85, 7.2, 19.55, 0.425, 14.05, wallCreamMat);
+  addBox(0.18, 0.12, 7.2, 19.55, 0.06, 14.05, darkCharcoalMat, false, true);
 
-  addKitchenCabinet(1.3, 0.9, 13.4, 8.15, 'south', 0.74);
+  addKitchenCabinet(1.3, 0.9, 16.15, 11.2, 'south', 0.74);
   for (const [bx, bz] of [
-    [13.15, 7.95],
-    [13.65, 7.95],
-    [13.15, 8.35],
-    [13.65, 8.35],
+    [15.9, 11.0],
+    [16.4, 11.0],
+    [15.9, 11.4],
+    [16.4, 11.4],
   ]) {
     addCyl(0.28, 0.04, bx, 0.76, bz, darkSteelMat, false, false, 'mid');
   }
-  addKitchenCabinet(1.25, 0.85, 15.65, 8.15, 'south', 0.74);
-  addBox(2.8, 0.68, 0.72, 14.55, 0.34, 9.8, lightWoodMat);
-  addBox(1.8, 0.62, 0.5, 15.5, 0.31, 11.2, steelMat, false, true);
-  addBox(1.6, 0.6, 0.75, 15.6, 0.3, 13.9, lightWoodMat, false, true);
+  addKitchenCabinet(1.25, 0.85, 18.4, 11.2, 'south', 0.74);
+  addBox(2.8, 0.68, 0.72, 17.3, 0.34, 12.85, lightWoodMat);
+  addBox(1.8, 0.62, 0.5, 18.2, 0.31, 14.3, steelMat, false, true);
+  addBox(1.6, 0.6, 0.75, 18.3, 0.3, 16.85, lightWoodMat, false, true);
 
-  // 南東トイレ装飾
-  addBox(4.75, 0.56, 0.14, 19.6, 0.28, 10.7, wallCreamMat);
-  addBox(0.14, 0.85, 4.1, 19.05, 0.425, 12.8, wallCreamMat);
-  addBox(0.14, 0.7, 2.4, 20.45, 0.35, 13.55, wallCreamMat);
-  addBox(1.25, 0.62, 0.55, 18.1, 0.31, 14.3, pureWhiteMat, false, true);
-  addBox(0.42, 0.44, 0.56, 19.75, 0.22, 14.1, pureWhiteMat, false, true);
-  addBox(0.42, 0.44, 0.56, 21.15, 0.22, 14.1, pureWhiteMat, false, true);
+  // 南東バックグラウンド: 手洗い場 & トイレ
+  addBox(4.95, 0.56, 0.14, 23.5, 0.28, 13.4, wallCreamMat);
+  addBox(0.14, 0.85, 4.4, 22.95, 0.425, 15.65, wallCreamMat);
+  addBox(0.14, 0.7, 2.6, 24.45, 0.35, 16.5, wallCreamMat);
+  addBox(1.25, 0.62, 0.55, 22.0, 0.31, 17.25, pureWhiteMat, false, true);
+  addBox(0.42, 0.44, 0.56, 23.7, 0.22, 17.05, pureWhiteMat, false, true);
+  addBox(0.42, 0.44, 0.56, 25.15, 0.22, 17.05, pureWhiteMat, false, true);
 
   // === BUILD ALL UPGRADED INTERACTIVE STATIONS ===
   const stations = createInitialStations();
@@ -987,62 +1036,65 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     stationAnchors.set(s.id, anchor);
 
     if (s.kind === 'drink_cola' || s.kind === 'drink_mikan' || s.kind === 'drink_special') {
-      addKitchenCabinet(1.04, 0.9, s.x, s.z, 'east', 0.84);
-      addBox(0.52, 0.68, 0.7, s.x - 0.18, 1.18, s.z, darkSteelMat, true, false);
+      // Ice/Special machine sits on the right side of the Drink bay facing WEST into the wide aisle!
+      const faceWest = s.kind === 'drink_special';
+      const dir = faceWest ? -1 : 1;
+      addKitchenCabinet(1.06, 0.96, s.x, s.z, faceWest ? 'west' : 'east', 0.84);
+      addBox(0.52, 0.68, 0.72, s.x - dir * 0.18, 1.18, s.z, darkSteelMat, true, false);
       const hdrMat =
         s.kind === 'drink_cola'
           ? drinkColaHeaderMat
           : s.kind === 'drink_mikan'
             ? drinkMikanHeaderMat
             : drinkSpecialHeaderMat;
-      addBox(0.08, 0.3, 0.62, s.x + 0.1, 1.32, s.z, hdrMat, false, false);
-      addBox(0.06, 0.07, 0.12, s.x + 0.11, 1.1, s.z - 0.13, redAccentMat, false, false);
-      addBox(0.06, 0.07, 0.12, s.x + 0.11, 1.1, s.z + 0.13, yellowPropMat, false, false);
-      addCyl(0.055, 0.12, s.x + 0.18, 1.08, s.z - 0.12, darkCharcoalMat, false, false, 'low');
-      addCyl(0.055, 0.12, s.x + 0.18, 1.08, s.z + 0.12, darkCharcoalMat, false, false, 'low');
-      addBox(0.32, 0.04, 0.64, s.x + 0.24, 0.86, s.z, dripTrayMat, false, true);
-      anchor.position.set(s.x + 0.24, 0.885, s.z);
+      addBox(0.08, 0.3, 0.64, s.x + dir * 0.1, 1.32, s.z, hdrMat, false, false);
+      addBox(0.06, 0.07, 0.12, s.x + dir * 0.11, 1.1, s.z - 0.13, redAccentMat, false, false);
+      addBox(0.06, 0.07, 0.12, s.x + dir * 0.11, 1.1, s.z + 0.13, yellowPropMat, false, false);
+      addCyl(0.055, 0.12, s.x + dir * 0.18, 1.08, s.z - 0.12, darkCharcoalMat, false, false, 'low');
+      addCyl(0.055, 0.12, s.x + dir * 0.18, 1.08, s.z + 0.12, darkCharcoalMat, false, false, 'low');
+      addBox(0.32, 0.04, 0.64, s.x + dir * 0.24, 0.86, s.z, dripTrayMat, false, true);
+      anchor.position.set(s.x + dir * 0.24, 0.885, s.z);
     } else if (s.kind === 'fryer') {
-      addKitchenCabinet(1.14, 1.44, s.x, s.z, 'east', 0.86);
+      addKitchenCabinet(1.18, 1.5, s.x, s.z, 'east', 0.86);
       const vatY = 0.88;
-      addBox(0.82, 0.07, 0.06, s.x, vatY, s.z - 0.54, steelMat, false, false);
-      addBox(0.82, 0.07, 0.06, s.x, vatY, s.z + 0.54, steelMat, false, false);
-      addBox(0.06, 0.07, 1.12, s.x - 0.38, vatY, s.z, steelMat, false, false);
-      addBox(0.06, 0.07, 1.12, s.x + 0.38, vatY, s.z, steelMat, false, false);
-      addBox(0.72, 0.04, 1.02, s.x, 0.875, s.z, fryerOilMat, false, false);
+      addBox(0.84, 0.07, 0.06, s.x, vatY, s.z - 0.56, steelMat, false, false);
+      addBox(0.84, 0.07, 0.06, s.x, vatY, s.z + 0.56, steelMat, false, false);
+      addBox(0.06, 0.07, 1.16, s.x - 0.39, vatY, s.z, steelMat, false, false);
+      addBox(0.06, 0.07, 1.16, s.x + 0.39, vatY, s.z, steelMat, false, false);
+      addBox(0.74, 0.04, 1.06, s.x, 0.875, s.z, fryerOilMat, false, false);
       for (const bz of [s.z - 0.22, s.z + 0.22]) {
-        addBox(0.28, 0.025, 0.03, s.x + 0.36, 0.96, bz, chromeHandleMat, false, false, 0, 0, 0.32);
-        addBox(0.14, 0.045, 0.052, s.x + 0.5, 1.005, bz, redAccentMat, false, false, 0, 0, 0.32);
+        addBox(0.28, 0.025, 0.03, s.x + 0.37, 0.96, bz, chromeHandleMat, false, false, 0, 0, 0.32);
+        addBox(0.14, 0.045, 0.052, s.x + 0.51, 1.005, bz, redAccentMat, false, false, 0, 0, 0.32);
       }
-      addBox(0.05, 0.2, 0.98, s.x + 0.59, 0.7, s.z, fryerPanelMat, false, false);
+      addBox(0.05, 0.2, 1.0, s.x + 0.61, 0.7, s.z, fryerPanelMat, false, false);
       if (s.index === 0) {
-        addCyl(0.045, 0.55, s.x - 0.42, 1.16, s.z - 0.48, chromeHandleMat, false, false, 'low');
-        addCyl(0.045, 0.55, s.x - 0.42, 1.16, s.z + 0.48, chromeHandleMat, false, false, 'low');
-        addBox(0.22, 0.08, 1.06, s.x - 0.32, 1.44, s.z, steelMat, false, false);
-        addBox(0.12, 0.04, 0.86, s.x - 0.32, 1.39, s.z, warmGlowMat, false, false);
+        addCyl(0.045, 0.55, s.x - 0.43, 1.16, s.z - 0.5, chromeHandleMat, false, false, 'low');
+        addCyl(0.045, 0.55, s.x - 0.43, 1.16, s.z + 0.5, chromeHandleMat, false, false, 'low');
+        addBox(0.22, 0.08, 1.1, s.x - 0.33, 1.44, s.z, steelMat, false, false);
+        addBox(0.12, 0.04, 0.9, s.x - 0.33, 1.39, s.z, warmGlowMat, false, false);
       }
       anchor.position.set(s.x, 0.92, s.z);
     } else if (s.kind === 'freezer') {
-      anchor.position.set(s.x, 0.68, s.z);
+      anchor.position.set(s.x, 0.72, s.z);
     } else if (s.kind === 'assembly') {
-      addKitchenCabinet(1.22, 1.66, s.x, s.z, 'east', 0.84);
+      addKitchenCabinet(1.24, 1.72, s.x, s.z, 'east', 0.84);
       addAssemblyIngredients(s.x, 0.845, s.z);
       anchor.position.set(s.x + 0.16, 0.91, s.z);
     } else if (s.kind === 'grill') {
-      addKitchenCabinet(1.26, 1.06, s.x, s.z, 'west', 0.84);
-      addBox(1.04, 0.06, 0.88, s.x, 0.87, s.z, grillPlateMat, false, true);
-      addBox(0.06, 0.2, 0.96, s.x + 0.54, 0.95, s.z, stainlessTopMat, false, false);
-      addBox(1.08, 0.16, 0.05, s.x + 0.02, 0.93, s.z - 0.46, stainlessTopMat, false, false);
-      addBox(1.08, 0.16, 0.05, s.x + 0.02, 0.93, s.z + 0.46, stainlessTopMat, false, false);
-      addBox(0.07, 0.16, 0.94, s.x - 0.64, 0.72, s.z, darkSteelMat, false, false);
+      addKitchenCabinet(1.28, 1.12, s.x, s.z, 'west', 0.84);
+      addBox(1.06, 0.06, 0.92, s.x, 0.87, s.z, grillPlateMat, false, true);
+      addBox(0.06, 0.2, 1.0, s.x + 0.55, 0.95, s.z, stainlessTopMat, false, false);
+      addBox(1.1, 0.16, 0.05, s.x + 0.02, 0.93, s.z - 0.48, stainlessTopMat, false, false);
+      addBox(1.1, 0.16, 0.05, s.x + 0.02, 0.93, s.z + 0.48, stainlessTopMat, false, false);
+      addBox(0.07, 0.16, 0.96, s.x - 0.65, 0.72, s.z, darkSteelMat, false, false);
       for (const dz of [-0.26, 0, 0.26]) {
-        addCyl(0.085, 0.055, s.x - 0.69, 0.72, s.z + dz, darkCharcoalMat, false, false, 'low', 0, 0, Math.PI / 2);
+        addCyl(0.085, 0.055, s.x - 0.7, 0.72, s.z + dz, darkCharcoalMat, false, false, 'low', 0, 0, Math.PI / 2);
       }
-      addBox(0.04, 0.04, 0.04, s.x - 0.68, 0.77, s.z - 0.39, ledRedMat, false, false);
-      addBox(0.04, 0.04, 0.04, s.x - 0.68, 0.77, s.z + 0.39, ledGreenMat, false, false);
+      addBox(0.04, 0.04, 0.04, s.x - 0.69, 0.77, s.z - 0.4, ledRedMat, false, false);
+      addBox(0.04, 0.04, 0.04, s.x - 0.69, 0.77, s.z + 0.4, ledGreenMat, false, false);
       anchor.position.set(s.x, 0.92, s.z);
     } else if (s.kind === 'trash') {
-      addKitchenCabinet(1.22, 0.98, s.x, s.z, 'west', 0.82);
+      addKitchenCabinet(1.24, 1.04, s.x, s.z, 'west', 0.82);
       addBox(0.5, 0.18, 0.44, s.x + 0.18, 0.91, s.z - 0.18, bunMat, false, false);
       addBox(0.42, 0.16, 0.38, s.x + 0.2, 0.9, s.z + 0.24, pureWhiteMat, false, false);
       anchor.position.set(s.x, 0.95, s.z);
@@ -1092,7 +1144,7 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
     seatTableAnchors.set(seat.id, tableAnchor);
   }
 
-  // Flush ALL static primitives into minimal InstancedMesh draw calls!
+  // Flush ALL static primitives into minimal InstancedMesh draw calls
   batch.flush(root);
 
   return {
@@ -1109,6 +1161,10 @@ export function buildBurgerDiorama(initialSpecialId: DailySpecialId): BuiltDiora
       menuBoardMaterial.needsUpdate = true;
       oldMap?.dispose();
       if (oldEmissive && oldEmissive !== oldMap) oldEmissive.dispose();
+    },
+    setDriveThruOpen(open: boolean) {
+      dtOpenGroup.visible = open;
+      dtClosedGroup.visible = !open;
     },
   };
 }

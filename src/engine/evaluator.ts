@@ -39,6 +39,7 @@ export function evaluateShift(input: EvaluateInput): ResultData {
     clean: 0,
     register: 0,
     wake: 0,
+    driveThru: 0,
   };
 
   for (const p of players) {
@@ -49,6 +50,7 @@ export function evaluateShift(input: EvaluateInput): ResultData {
     totals.clean += p.stats.cleanCount;
     totals.register += p.stats.registerCount;
     totals.wake += p.stats.wakeCount;
+    totals.driveThru += p.stats.driveThruCount;
   }
 
   const rawScore =
@@ -56,6 +58,7 @@ export function evaluateShift(input: EvaluateInput): ResultData {
     servedCount * 240 +
     totals.clean * 140 +
     totals.register * 160 +
+    totals.driveThru * 180 +
     totals.wake * 80;
   const score = Math.round(rawScore * cfg.scoreMultiplier);
 
@@ -239,6 +242,13 @@ function computeAwards(players: PlayerState[], usedRegisterRule: boolean): Award
       title: 'スマイルレジねこ',
       unit: '件',
       getVal: (p) => p.stats.registerCount,
+    });
+    specs.push({
+      id: 'drive_thru',
+      icon: '🚗',
+      title: 'ドライブスルー名手',
+      unit: '台',
+      getVal: (p) => p.stats.driveThruCount,
     });
   }
 

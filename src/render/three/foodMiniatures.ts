@@ -274,7 +274,7 @@ export function createDrinkMesh(
 }
 
 export function createTrayAssemblyMesh(opts: {
-  serviceMode: 'dine_in' | 'takeout';
+  serviceMode: 'dine_in' | 'takeout' | 'drive_thru';
   burgerType?: BurgerType;
   burgerDone: boolean;
   hasFries: boolean;
@@ -287,8 +287,8 @@ export function createTrayAssemblyMesh(opts: {
 }): THREE.Group {
   const g = new THREE.Group();
 
-  if (opts.serviceMode === 'takeout') {
-    // Cute kraft paper takeout bag
+  if (opts.serviceMode === 'takeout' || opts.serviceMode === 'drive_thru') {
+    // Cute kraft paper takeout bag (blue sticker badge for Drive-Thru!)
     const bag = new THREE.Mesh(
       new THREE.BoxGeometry(0.46, 0.42, 0.28),
       getMat('#c9955a', 0.8),
@@ -305,10 +305,10 @@ export function createTrayAssemblyMesh(opts: {
     rim.position.set(-0.06, 0.41, 0);
     g.add(rim);
 
-    // Red circle emblem sticker
+    // Emblem sticker: sky-blue for Drive-Thru, burger-red for indoor takeout
     const sticker = new THREE.Mesh(
       new THREE.CylinderGeometry(0.085, 0.085, 0.015, 14),
-      getMat('#d9483b', 0.45),
+      getMat(opts.serviceMode === 'drive_thru' ? '#0284c7' : '#d9483b', 0.45),
     );
     sticker.rotation.x = Math.PI / 2;
     sticker.position.set(-0.06, 0.23, 0.145);

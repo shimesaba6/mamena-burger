@@ -74,11 +74,17 @@ export class OverlayRenderer {
         const proj = three.projectToScreen(s.x, 1.55, s.z);
         if (proj.inView) {
           if (complete) {
+            const passIcon =
+              order.serviceMode === 'drive_thru'
+                ? '🚗'
+                : order.serviceMode === 'takeout'
+                  ? '🛍️'
+                  : '✨';
             this.drawPill(
               proj.x,
               proj.y,
-              `${order.serviceMode === 'takeout' ? '🛍️' : '✨'} #${order.orderNo} ${order.seatLabel}`,
-              '#16a34a',
+              `${passIcon} #${order.orderNo} ${order.seatLabel}`,
+              order.serviceMode === 'drive_thru' ? '#0284c7' : '#16a34a',
               '#ffffff',
               '#fef08a',
             );
@@ -102,9 +108,14 @@ export class OverlayRenderer {
           this.pushOffscreenMarker(markers, {
             id: `pass_${order.id}`,
             proj,
-            icon: order.serviceMode === 'takeout' ? '🛍️' : '🍱',
+            icon:
+              order.serviceMode === 'drive_thru'
+                ? '🚗'
+                : order.serviceMode === 'takeout'
+                  ? '🛍️'
+                  : '🍱',
             label: `#${order.orderNo}`,
-            bgColor: '#16a34a',
+            bgColor: order.serviceMode === 'drive_thru' ? '#0284c7' : '#16a34a',
             borderColor: '#fef08a',
             priority: 4,
             touchUiActive,
@@ -258,6 +269,40 @@ export class OverlayRenderer {
             touchUiActive,
           });
         }
+      }
+    }
+
+    // 3b. Dynamic 3+ Player Drive-Thru Car & Window Indicator
+    const dtCar = snapshot.driveThruCar;
+    if (dtCar) {
+      const dtPos = three.getDriveThruRenderPosition() ?? { x: dtCar.x, z: dtCar.z };
+      const proj = three.projectToScreen(dtPos.x + 0.5, 2.05, dtPos.z);
+      const isDtDeliveryTarget =
+        dtCar.phase === 'waiting_food' &&
+        localPlayer?.holding?.kind === 'completed_order' &&
+        localPlayer.holding.orderId === dtCar.orderId;
+
+      if (proj.inView) {
+        if (isDtDeliveryTarget) {
+          this.drawPill(proj.x, proj.y, '🎯 🚗 DT窓口へお渡し！', '#0284c7', '#ffffff', '#fef08a');
+        } else if (dtCar.mood === 'playing') {
+          this.drawPill(proj.x, proj.y, `♪ ${dtCar.moodLine}`, '#ec4899', '#ffffff', '#fce7f3');
+        } else if (dtCar.speech) {
+          this.drawSpeechBubble(proj.x, proj.y, dtCar.speech);
+        } else if (dtCar.phase === 'waiting_food') {
+          this.drawPill(proj.x, proj.y, '🚗 DT お渡し待ち', '#0284c7', '#ffffff', '#bae6fd');
+        }
+      } else if (dtCar.phase === 'waiting_food') {
+        this.pushOffscreenMarker(markers, {
+          id: 'drive_thru_car',
+          proj,
+          icon: '🚗',
+          label: 'DT',
+          bgColor: isDtDeliveryTarget ? '#dc2626' : '#0284c7',
+          borderColor: '#fef08a',
+          priority: isDtDeliveryTarget ? 7 : 5,
+          touchUiActive,
+        });
       }
     }
 

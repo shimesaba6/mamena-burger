@@ -12,14 +12,14 @@ const MARGIN = 0.3;
 let blockedGrid: Uint8Array | null = null;
 
 function isPointBlocked(x: number, z: number): boolean {
-  // North exterior approach allowed ONLY into NW vestibule doorway (x: 0.7..2.7, z < 0.45)
+  // North exterior approach allowed ONLY into NW vestibule doorway (x: 0.75..2.85, z < 0.45)
   if (z < 0.45) {
-    if (x >= 0.75 && x <= 2.65 && z >= -1.35) return false;
+    if (x >= 0.75 && x <= 2.85 && z >= -1.35) return false;
     return true;
   }
-  // East exterior approach allowed ONLY into East vestibule doorway (x > 21.4, z: 4.7..6.7)
+  // East exterior approach allowed ONLY into East vestibule doorway (x > STORE_WIDTH - 0.5, z: 6.1..8.1)
   if (x > STORE_WIDTH - 0.5) {
-    if (z >= 4.7 && z <= 6.7 && x <= STORE_WIDTH + 1.35) return false;
+    if (z >= 6.1 && z <= 8.1 && x <= STORE_WIDTH + 1.35) return false;
     return true;
   }
   // West & South outer bounds

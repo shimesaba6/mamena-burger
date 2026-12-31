@@ -5,12 +5,20 @@ import {
   getCatById,
 } from '../data/cats';
 import {
+  DRIVE_THRU_MIN_PLAYERS,
   GAME_DURATION_SEC,
   LAST_ORDER_SEC,
+  MULTI_SPECIAL_MIN_PLAYERS,
   getScaledPacing,
 } from '../data/difficulty';
 import {
   CHEF_HOME,
+  DRIVE_THRU_EXIT_Z,
+  DRIVE_THRU_HANDOFF_POINT,
+  DRIVE_THRU_HANDOFF_RADIUS,
+  DRIVE_THRU_LANE_X,
+  DRIVE_THRU_SPAWN_Z,
+  DRIVE_THRU_WINDOW_Z,
   ENTRANCE_EAST_INSIDE,
   ENTRANCE_EAST_OUTSIDE,
   ENTRANCE_EAST_VESTIBULE,
@@ -40,6 +48,7 @@ import type {
   DailySpecialId,
   DifficultyId,
   DrinkType,
+  DriveThruCarState,
   EmoteType,
   FxEvent,
   FxKind,
@@ -61,6 +70,8 @@ import { findPath } from './pathfinding';
 const PLAYER_SPEED = 4.65;
 const CUSTOMER_SPEED = 2.15;
 const CHEF_SPEED = 2.25;
+const DRIVE_THRU_CAR_SPEED = 4.6;
+const DRIVE_THRU_CAR_COLORS = ['#f4f5f7', '#e5594c', '#5b9bd5', '#f5c249', '#6bbf8a', '#f0a6ca'];
 const FRY_CRISPY_SEC = 14.0;
 const EAT_DURATION_SEC = 10.5;
 const EMOTE_COOLDOWN_SEC = 1.5;
@@ -86,6 +97,7 @@ function emptyStats() {
     registerCount: 0,
     wakeCount: 0,
     orderTakeCount: 0,
+    driveThruCount: 0,
   };
 }
 
@@ -103,9 +115,13 @@ export class BurgerGameEngine {
   private servedCount = 0;
   private checkoutCount = 0;
   private registerRuleActive = false;
+  private driveThruActive = false;
   private usedRegisterRule = false;
   private isMultiplayer = false;
   private tickerMessage = 'いらっしゃいませ！島ねこたちのランチタイムはじまるにゃ♪';
+  private driveThruCar: DriveThruCarState | null = null;
+  private driveThruSpawnTimer = 6.5;
+  private nextDriveThruSeq = 1;
 
   private players: PlayerState[] = [];
   private playerInputs = new Map<string, PlayerInputState>();
@@ -178,7 +194,9 @@ export class BurgerGameEngine {
     this.customers = [];
     this.orders = [];
     this.fxEvents = [];
+    this.driveThruCar = null;
     this.nextCustomerSeq = 1;
+    this.nextDriveThruSeq = 1;
     this.nextOrderNo = 1;
     this.cycleBurgerIdx = 0;
     this.chefGrillCooldown = 3.5;
@@ -215,8 +233,10 @@ export class BurgerGameEngine {
     }
 
     const activeCount = this.players.length;
-    this.registerRuleActive = activeCount >= 3;
-    this.usedRegisterRule = this.registerRuleActive;
+    this.registerRuleActive = activeCount >= MULTI_SPECIAL_MIN_PLAYERS;
+    this.driveThruActive = activeCount >= DRIVE_THRU_MIN_PLAYERS;
+    this.usedRegisterRule = this.registerRuleActive || this.driveThruActive;
+    this.driveThruSpawnTimer = 6.0;
 
     const pacing = getScaledPacing(this.difficulty, activeCount);
     this.spawnTimer = pacing.firstArrivalSec;
@@ -228,15 +248,15 @@ export class BurgerGameEngine {
       walkPhase: 0,
       action: 'idle',
       speech: this.registerRuleActive
-        ? '3〜4人営業！レジ会計もよろしくにゃ♪'
+        ? '3〜4人営業！レジ＆ドライブスルーよろしくにゃ♪'
         : 'パティ焼きとレジは店長も手伝うにゃ♪',
       speechTimer: 4.5,
       targetGrillId: null,
     };
 
     const spName = getDrinkMeta('special', this.dailySpecialId).name;
-    this.tickerMessage = this.registerRuleActive
-      ? `開店！3〜4人特別ルール「スマイルレジ会計」発動中♪ 本日のおすすめ：${spName}`
+    this.tickerMessage = this.driveThruActive
+      ? `開店！3〜4人営業「スマイルレジ＆🚗ドライブスルー」開店中♪ おすすめ：${spName}`
       : `開店！まめなバーガー ランチタイム♪ 本日のおすすめ：${spName}`;
   }
 
@@ -309,26 +329,58 @@ export class BurgerGameEngine {
 
   private checkRegisterRuleFailsafe(): void {
     const activeCount = this.players.filter((p) => p.connected).length;
-    const shouldBeActive = activeCount >= 3;
-    if (this.registerRuleActive && !shouldBeActive) {
-      this.registerRuleActive = false;
+    const shouldRegBeActive = activeCount >= MULTI_SPECIAL_MIN_PLAYERS;
+    const shouldDtBeActive = activeCount >= DRIVE_THRU_MIN_PLAYERS;
+    const regTurnedOff = this.registerRuleActive && !shouldRegBeActive;
+    const dtTurnedOff = this.driveThruActive && !shouldDtBeActive;
+
+    if (regTurnedOff || dtTurnedOff) {
+      if (regTurnedOff) this.registerRuleActive = false;
+      if (dtTurnedOff) this.driveThruActive = false;
       this.tickerMessage =
-        '人数が2人以下になったため、レジ会計を店長ねこの自動担当へ切り替えたにゃ♪';
+        '人数が2人以下になったため、レジ会計は店長担当＆ドライブスルーは休業になったにゃ♪';
       this.chef.speech = 'レジは店長にまかせるにゃ♪';
       this.chef.speechTimer = 4.0;
       this.chef.action = 'checkout';
 
       // Auto-complete anyone waiting in payment modal so nobody gets stuck
-      for (const c of this.customers) {
-        if (c.phase === 'waiting_payment') {
-          if (c.activeRegisterPlayerId) {
-            this.callbacks.onRegisterPrompt?.(c.activeRegisterPlayerId, null);
+      if (regTurnedOff) {
+        for (const c of this.customers) {
+          if (c.phase === 'waiting_payment') {
+            if (c.activeRegisterPlayerId) {
+              this.callbacks.onRegisterPrompt?.(c.activeRegisterPlayerId, null);
+            }
+            c.activeRegisterPlayerId = null;
+            this.finalizeCustomerOrderAndPayment(c, null, true);
           }
-          c.activeRegisterPlayerId = null;
-          this.finalizeCustomerOrderAndPayment(c, null, true);
         }
       }
+
+      // Gracefully send away any waiting Drive-Thru car and clear its pending order
+      if (dtTurnedOff && this.driveThruCar && this.driveThruCar.phase !== 'leaving') {
+        if (this.driveThruCar.orderId) {
+          this.cancelDriveThruOrder(this.driveThruCar.orderId);
+          this.driveThruCar.orderId = null;
+        }
+        this.driveThruCar.phase = 'leaving';
+        this.driveThruCar.mood = 'normal';
+        this.driveThruCar.speech = 'また今度来るにゃ〜🚗♪';
+        this.driveThruCar.speechTimer = 3.0;
+      }
     }
+  }
+
+  private cancelDriveThruOrder(orderId: string): void {
+    const ord = this.orders.find((o) => o.id === orderId);
+    if (ord?.passSlotId) {
+      const slot = this.stations.find((s) => s.id === ord.passSlotId);
+      if (slot && slot.orderId === orderId) {
+        slot.orderId = null;
+        slot.status = 'idle';
+      }
+    }
+    this.orders = this.orders.filter((o) => o.id !== orderId);
+    this.assignPendingOrdersToFreePassSlots();
   }
 
   public triggerEmote(playerId: string, emote: EmoteType): void {
@@ -395,8 +447,19 @@ export class BurgerGameEngine {
     const player = this.players.find((p) => p.id === playerId && p.connected);
     if (!player) return;
 
-    // 1. Check nearby waiting customer to serve (even if sleeping/playing, wake + serve!)
+    // 1. Check nearby waiting customer OR Drive-Thru window to serve (even if sleeping/playing, wake + serve!)
     if (player.holding) {
+      const dtOrder = this.findServableDriveThruOrder(player);
+      if (dtOrder && this.driveThruCar) {
+        if (this.driveThruCar.mood !== 'normal') {
+          this.driveThruCar.mood = 'normal';
+          this.driveThruCar.moodLine = '';
+          player.stats.wakeCount += 1;
+        }
+        this.deliverOrderToDriveThru(player, this.driveThruCar, dtOrder);
+        return;
+      }
+
       const servable = this.findServableCustomer(player);
       if (servable) {
         if (servable.customer.mood !== 'normal') {
@@ -407,7 +470,24 @@ export class BurgerGameEngine {
       }
     }
 
-    // 2. Wake sleeping or playing customer nearby
+    // 2. Wake sleeping or playing customer (indoor or Drive-Thru driver) nearby
+    if (
+      this.driveThruCar &&
+      this.driveThruCar.phase === 'waiting_food' &&
+      this.driveThruCar.mood !== 'normal' &&
+      dist(player.x, player.z, DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z) <=
+        DRIVE_THRU_HANDOFF_RADIUS
+    ) {
+      this.driveThruCar.mood = 'normal';
+      this.driveThruCar.moodLine = '';
+      this.driveThruCar.waitTimer = 0;
+      this.driveThruCar.speech = 'はっ！待ってたにゃ〜🚗♪';
+      this.driveThruCar.speechTimer = 2.6;
+      player.stats.wakeCount += 1;
+      this.pushFx('wake', DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z, 'はっ！');
+      return;
+    }
+
     const sleepy = this.findNearbySleepyCustomer(player);
     if (sleepy) {
       this.wakeCustomer(sleepy, player, false);
@@ -478,8 +558,20 @@ export class BurgerGameEngine {
       return { icon: '🐾', label: 'アクション', active: false, kind: 'none' };
     }
 
-    // 1. Serve
+    // 1. Serve (Drive-Thru window or indoor customer)
     if (player.holding) {
+      const dtOrder = this.findServableDriveThruOrder(player);
+      if (dtOrder) {
+        return {
+          icon: '🚗',
+          label: 'DT窓口へお渡し＆会計',
+          active: true,
+          highlightX: DRIVE_THRU_HANDOFF_POINT.x,
+          highlightZ: DRIVE_THRU_HANDOFF_POINT.z,
+          kind: 'serve',
+        };
+      }
+
       const servable = this.findServableCustomer(player);
       if (servable) {
         return {
@@ -493,7 +585,24 @@ export class BurgerGameEngine {
       }
     }
 
-    // 2. Wake sleeping/playing cat
+    // 2. Wake sleeping/playing cat (Drive-Thru driver or indoor)
+    if (
+      this.driveThruCar &&
+      this.driveThruCar.phase === 'waiting_food' &&
+      this.driveThruCar.mood !== 'normal' &&
+      dist(player.x, player.z, DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z) <=
+        DRIVE_THRU_HANDOFF_RADIUS
+    ) {
+      return {
+        icon: '💬',
+        label: 'DTのお客さんに声かけ',
+        active: true,
+        highlightX: DRIVE_THRU_HANDOFF_POINT.x,
+        highlightZ: DRIVE_THRU_HANDOFF_POINT.z,
+        kind: 'wake',
+      };
+    }
+
     const sleepy = this.findNearbySleepyCustomer(player);
     if (sleepy) {
       return {
@@ -585,6 +694,7 @@ export class BurgerGameEngine {
     this.updateChef(dt);
     this.updateCustomerSpawning(dt);
     this.updateCustomers(dt);
+    this.updateDriveThru(dt);
 
     // Keep only recent FX events in ring buffer (clients track fxSeq)
     if (this.fxEvents.length > 24) {
@@ -898,6 +1008,217 @@ export class BurgerGameEngine {
     };
 
     this.customers.push(customer);
+  }
+
+  private updateDriveThru(dt: number): void {
+    // 1. Update existing car if present
+    const car = this.driveThruCar;
+    if (car) {
+      if (car.speechTimer > 0) {
+        car.speechTimer = Math.max(0, car.speechTimer - dt);
+        if (car.speechTimer === 0) car.speech = '';
+      }
+
+      if (car.phase === 'approaching') {
+        car.z -= DRIVE_THRU_CAR_SPEED * dt;
+        if (car.z <= DRIVE_THRU_WINDOW_Z) {
+          car.z = DRIVE_THRU_WINDOW_Z;
+          car.phase = 'waiting_food';
+          car.waitTimer = 0;
+          this.createDriveThruOrder(car);
+        }
+      } else if (car.phase === 'waiting_food') {
+        const activePlayers = Math.max(1, this.players.filter((p) => p.connected).length);
+        const pacing = getScaledPacing(this.difficulty, activePlayers);
+        if (car.mood === 'normal') {
+          car.waitTimer += dt;
+          if (car.waitTimer >= pacing.napGraceSec) {
+            car.mood = 'playing';
+            car.moodLine = 'ぷっぷー♪ のんびり待つにゃ';
+          }
+        }
+      } else if (car.phase === 'leaving') {
+        car.z -= DRIVE_THRU_CAR_SPEED * 1.15 * dt;
+        if (car.z <= DRIVE_THRU_EXIT_Z) {
+          this.driveThruCar = null;
+          this.driveThruSpawnTimer = this.pickNextDriveThruInterval();
+        }
+      }
+      return;
+    }
+
+    // 2. Spawn next Drive-Thru car ONLY when 3+ players active & before Last Order
+    if (!this.driveThruActive || this.lastOrderActive) return;
+
+    this.driveThruSpawnTimer -= dt;
+    if (this.driveThruSpawnTimer <= 0) {
+      this.spawnDriveThruCar();
+    }
+  }
+
+  private pickNextDriveThruInterval(): number {
+    if (this.difficulty === 'easy') return 16 + Math.random() * 8;
+    if (this.difficulty === 'hard') return 10 + Math.random() * 6;
+    return 13 + Math.random() * 7;
+  }
+
+  private spawnDriveThruCar(): void {
+    const presentCats = new Set(this.customers.map((c) => c.catId));
+    const pool = CUSTOMER_CATS.filter((c) => !presentCats.has(c.id));
+    const chosenCat = (pool.length > 0 ? pool : CUSTOMER_CATS)[
+      Math.floor(Math.random() * (pool.length > 0 ? pool.length : CUSTOMER_CATS.length))
+    ];
+    const picked = pickRandomOrder(false);
+    const recipe = ORDER_RECIPES[picked.kind];
+    const color =
+      DRIVE_THRU_CAR_COLORS[Math.floor(Math.random() * DRIVE_THRU_CAR_COLORS.length)];
+
+    this.driveThruCar = {
+      id: `dt_${this.nextDriveThruSeq++}`,
+      catId: chosenCat.id,
+      catName: chosenCat.name,
+      carColor: color,
+      isKeiVan: Math.random() < 0.4,
+      x: DRIVE_THRU_LANE_X,
+      z: DRIVE_THRU_SPAWN_Z,
+      phase: 'approaching',
+      orderId: null,
+      orderKind: picked.kind,
+      drinkType: picked.drinkType,
+      priceYen: recipe.normalPriceYen,
+      waitTimer: 0,
+      mood: 'normal',
+      moodLine: '',
+      speech: 'ドライブスルー来たにゃ〜🚗',
+      speechTimer: 2.4,
+    };
+  }
+
+  private createDriveThruOrder(car: DriveThruCarState): void {
+    const recipe = ORDER_RECIPES[car.orderKind];
+    const orderNo = this.nextOrderNo++;
+    const orderId = `ord_${orderNo}`;
+    const freeSlot = this.stations.find((s) => s.kind === 'pass_slot' && !s.orderId);
+
+    const order: OrderTicket = {
+      id: orderId,
+      orderNo,
+      customerId: car.id,
+      customerCatId: car.catId,
+      customerName: car.catName,
+      seatId: 'drive_thru',
+      seatLabel: 'DT',
+      serviceMode: 'drive_thru',
+      kind: car.orderKind,
+      burgerType: recipe.burgerType,
+      needsFries: recipe.needsFries,
+      drinkType: car.drinkType,
+      specialId: this.dailySpecialId,
+      priceYen: car.priceYen,
+      hasCoupon: false,
+      paid: false,
+      passSlotId: freeSlot ? freeSlot.id : null,
+      burgerDone: !recipe.burgerType,
+      friesDone: !recipe.needsFries,
+      crispyFries: false,
+      drinkDone: !car.drinkType,
+      pickedUpByPlayerId: null,
+      delivered: false,
+      createdAt: GAME_DURATION_SEC - this.timeRemaining,
+    };
+
+    if (freeSlot) {
+      freeSlot.orderId = orderId;
+      freeSlot.status = 'occupied';
+    }
+
+    this.orders.push(order);
+    car.orderId = orderId;
+    car.speech = 'ドライブスルー注文お願いにゃ🚗♪';
+    car.speechTimer = 3.5;
+    this.tickerMessage = `🚗 ドライブスルー注文 #${orderNo} が入ったにゃ！西の窓口へお届け＆会計しよう♪`;
+    this.pushFx('order_taken', DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z, `🚗 DT #${orderNo}`);
+  }
+
+  private findServableDriveThruOrder(player: PlayerState): OrderTicket | null {
+    const h = player.holding;
+    const car = this.driveThruCar;
+    if (!h || !car || car.phase !== 'waiting_food' || !car.orderId) return null;
+
+    const d = dist(player.x, player.z, DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z);
+    if (d > DRIVE_THRU_HANDOFF_RADIUS) return null;
+
+    const order = this.orders.find((o) => o.id === car.orderId && !o.delivered);
+    if (!order) return null;
+
+    if (h.kind === 'completed_order') {
+      if (
+        h.orderId === order.id ||
+        (h.burgerType === order.burgerType &&
+          h.hasFries === order.needsFries &&
+          h.drinkType === order.drinkType)
+      ) {
+        return order;
+      }
+    } else if (
+      h.kind === 'burger' &&
+      order.burgerType === h.burgerType &&
+      !order.needsFries &&
+      !order.drinkType
+    ) {
+      return order;
+    } else if (h.kind === 'fries' && !order.burgerType && order.needsFries && !order.drinkType) {
+      return order;
+    } else if (
+      h.kind === 'drink' &&
+      !order.burgerType &&
+      !order.needsFries &&
+      order.drinkType === h.drinkType
+    ) {
+      return order;
+    }
+    return null;
+  }
+
+  private deliverOrderToDriveThru(
+    player: PlayerState,
+    car: DriveThruCarState,
+    order: OrderTicket,
+  ): void {
+    player.holding = null;
+    player.stats.serveCount += 1;
+    player.stats.driveThruCount += 1;
+    this.servedCount += 1;
+    this.checkoutCount += 1;
+    this.salesYen += order.priceYen;
+
+    order.paid = true;
+    order.delivered = true;
+    order.pickedUpByPlayerId = null;
+
+    if (order.passSlotId) {
+      const slot = this.stations.find((s) => s.id === order.passSlotId);
+      if (slot && slot.orderId === order.id) {
+        slot.orderId = null;
+        slot.status = 'idle';
+      }
+      order.passSlotId = null;
+    }
+    this.assignPendingOrdersToFreePassSlots();
+
+    this.orders = this.orders.filter((o) => o.id !== order.id);
+    car.orderId = null;
+    car.phase = 'leaving';
+    car.mood = 'normal';
+    car.speech = `ありがとにゃ！¥${order.priceYen} 安全運転で行くにゃ〜🚗♪`;
+    car.speechTimer = 3.2;
+
+    this.pushFx(
+      'register_ok',
+      DRIVE_THRU_HANDOFF_POINT.x,
+      DRIVE_THRU_HANDOFF_POINT.z,
+      `🚗 DT ¥${order.priceYen} OK!`,
+    );
   }
 
   private updateCustomers(dt: number): void {
@@ -1350,7 +1671,12 @@ export class BurgerGameEngine {
       const ready = this.findClosestCompletedPassSlot(player);
       if (ready) {
         return {
-          icon: ready.order.serviceMode === 'takeout' ? '🛍️' : '🍱',
+          icon:
+            ready.order.serviceMode === 'drive_thru'
+              ? '🚗'
+              : ready.order.serviceMode === 'takeout'
+                ? '🛍️'
+                : '🍱',
           label: `#${ready.order.orderNo} (${ready.order.seatLabel}) を持つ`,
           active: true,
           highlightX: ready.slot.x,
@@ -1745,6 +2071,8 @@ export class BurgerGameEngine {
       servedCount: this.servedCount,
       checkoutCount: this.checkoutCount,
       registerRuleActive: this.registerRuleActive,
+      driveThruActive: this.driveThruActive,
+      driveThruCar: this.driveThruCar ? { ...this.driveThruCar } : null,
       tickerMessage: this.tickerMessage,
       players: this.players.map((p) => ({
         ...p,
@@ -1785,8 +2113,42 @@ export function computeActionHintFromSnapshot(
 
   const h = player.holding;
 
-  // 1. Serve waiting customer
+  // 1. Serve Drive-Thru window OR indoor waiting customer
   if (h) {
+    const dtCar = snapshot.driveThruCar;
+    if (
+      dtCar &&
+      dtCar.phase === 'waiting_food' &&
+      dtCar.orderId &&
+      dist(player.x, player.z, DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z) <=
+        DRIVE_THRU_HANDOFF_RADIUS
+    ) {
+      const dtOrder = snapshot.orders.find((o) => o.id === dtCar.orderId && !o.delivered);
+      if (dtOrder) {
+        const dtMatches =
+          (h.kind === 'completed_order' &&
+            (h.orderId === dtOrder.id ||
+              (h.burgerType === dtOrder.burgerType &&
+                h.hasFries === dtOrder.needsFries &&
+                h.drinkType === dtOrder.drinkType))) ||
+          (h.kind === 'burger' &&
+            dtOrder.burgerType === h.burgerType &&
+            !dtOrder.needsFries &&
+            !dtOrder.drinkType) ||
+          (h.kind === 'fries' && !dtOrder.burgerType && dtOrder.needsFries && !dtOrder.drinkType);
+        if (dtMatches) {
+          return {
+            icon: '🚗',
+            label: 'DT窓口へお渡し＆会計',
+            active: true,
+            highlightX: DRIVE_THRU_HANDOFF_POINT.x,
+            highlightZ: DRIVE_THRU_HANDOFF_POINT.z,
+            kind: 'serve',
+          };
+        }
+      }
+    }
+
     let bestServe: { c: CustomerState; d: number } | null = null;
     for (const c of snapshot.customers) {
       if (c.phase !== 'waiting_food' || !c.orderId) continue;
@@ -1831,7 +2193,24 @@ export function computeActionHintFromSnapshot(
     }
   }
 
-  // 2. Wake sleepy / playful cat
+  // 2. Wake sleepy / playful cat (Drive-Thru driver or indoor)
+  if (
+    snapshot.driveThruCar &&
+    snapshot.driveThruCar.phase === 'waiting_food' &&
+    snapshot.driveThruCar.mood !== 'normal' &&
+    dist(player.x, player.z, DRIVE_THRU_HANDOFF_POINT.x, DRIVE_THRU_HANDOFF_POINT.z) <=
+      DRIVE_THRU_HANDOFF_RADIUS
+  ) {
+    return {
+      icon: '💬',
+      label: 'DTのお客さんに声かけ',
+      active: true,
+      highlightX: DRIVE_THRU_HANDOFF_POINT.x,
+      highlightZ: DRIVE_THRU_HANDOFF_POINT.z,
+      kind: 'wake',
+    };
+  }
+
   let bestSleepy: { c: CustomerState; d: number } | null = null;
   for (const c of snapshot.customers) {
     if (c.mood === 'normal') continue;
@@ -1961,7 +2340,12 @@ export function computeActionHintFromSnapshot(
     }
     if (bestReady) {
       return {
-        icon: bestReady.order.serviceMode === 'takeout' ? '🛍️' : '🍱',
+        icon:
+          bestReady.order.serviceMode === 'drive_thru'
+            ? '🚗'
+            : bestReady.order.serviceMode === 'takeout'
+              ? '🛍️'
+              : '🍱',
         label: `#${bestReady.order.orderNo} (${bestReady.order.seatLabel}) を持つ`,
         active: true,
         highlightX: bestReady.slot.x,

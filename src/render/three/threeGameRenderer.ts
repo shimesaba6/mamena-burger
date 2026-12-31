@@ -4,6 +4,7 @@ import { CHEF_HOME, STORE_HEIGHT, STORE_WIDTH } from '../../data/mapLayout';
 import type {
   ActionHint,
   DailySpecialId,
+  DriveThruCarState,
   GameSnapshot,
   StationState,
 } from '../../types/game';
@@ -46,6 +47,14 @@ export class ThreeGameRenderer {
   private chefX = CHEF_HOME.x;
   private chefZ = CHEF_HOME.z;
 
+  // Dynamic 3+ Player Drive-Thru Car & Driver Cat visual
+  private dtCarRoot: THREE.Group | null = null;
+  private dtDriverCat: CatBillboard | null = null;
+  private dtCarId: string | null = null;
+  private dtCarX = -2.15;
+  private dtCarZ = 18.8;
+  private lastDriveThruOpen = false;
+
   private readonly stationVisuals = new Map<string, { sig: string; obj: THREE.Object3D }>();
   private readonly seatVisuals = new Map<string, { sig: string; obj: THREE.Object3D }>();
 
@@ -53,8 +62,8 @@ export class ThreeGameRenderer {
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-  private camTargetX = 9.5;
-  private camTargetZ = 5.6;
+  private camTargetX = 12.2;
+  private camTargetZ = 7.4;
   private elapsed = 0;
   private lastFxSeq = 0;
   private lastSpecialId: DailySpecialId = 'vanilla_shake';
@@ -94,17 +103,17 @@ export class ThreeGameRenderer {
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xffe6c0, 1.44);
-    sun.position.set(17, 23, 18);
-    sun.target.position.set(10.5, 0, 6.5);
+    sun.position.set(19, 25, 20);
+    sun.target.position.set(12.5, 0, 8.2);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048;
     sun.shadow.mapSize.height = 2048;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 56;
-    sun.shadow.camera.left = -18;
-    sun.shadow.camera.right = 18;
-    sun.shadow.camera.top = 14;
-    sun.shadow.camera.bottom = -14;
+    sun.shadow.camera.far = 64;
+    sun.shadow.camera.left = -21;
+    sun.shadow.camera.right = 21;
+    sun.shadow.camera.top = 17;
+    sun.shadow.camera.bottom = -17;
     sun.shadow.bias = -0.00045;
     sun.shadow.normalBias = 0.025;
     this.scene.add(sun);
@@ -112,16 +121,16 @@ export class ThreeGameRenderer {
 
     // Cool sky contrast fill light from north-west so shadows feel crisp and dimensional
     const fill = new THREE.DirectionalLight(0xdbeafe, 0.36);
-    fill.position.set(-8, 13, -6);
+    fill.position.set(-10, 14, -7);
     this.scene.add(fill);
 
     // Cozy lunchtime warm café interior lights
-    const hallLight = new THREE.PointLight(0xffdaa3, 0.82, 24, 1.35);
-    hallLight.position.set(12.5, 5.2, 3.2);
+    const hallLight = new THREE.PointLight(0xffdaa3, 0.85, 28, 1.3);
+    hallLight.position.set(14.5, 5.4, 4.2);
     this.scene.add(hallLight);
 
-    const kitchenLight = new THREE.PointLight(0xfff6e8, 0.56, 22, 1.35);
-    kitchenLight.position.set(5.8, 5.0, 8.2);
+    const kitchenLight = new THREE.PointLight(0xfff6e8, 0.58, 25, 1.3);
+    kitchenLight.position.set(6.8, 5.2, 10.6);
     this.scene.add(kitchenLight);
 
     // Diorama
@@ -207,14 +216,25 @@ export class ThreeGameRenderer {
         this.diorama.updateDailySpecialBoard(snapshot.dailySpecialId);
       }
 
+      if (snapshot.driveThruActive !== this.lastDriveThruOpen) {
+        this.lastDriveThruOpen = snapshot.driveThruActive;
+        this.diorama.setDriveThruOpen(snapshot.driveThruActive);
+      }
+
       this.syncPlayers(dt, snapshot, localPlayerId);
       this.syncCustomers(dt, snapshot);
       this.syncChef(dt, snapshot);
+      this.syncDriveThruCar(dt, snapshot.driveThruCar);
       this.syncStations(dt, snapshot);
       this.syncSeats(snapshot);
       this.processFxEvents(snapshot);
       this.updateCamera(dt, snapshot, localPlayerId);
     } else {
+      if (this.lastDriveThruOpen) {
+        this.lastDriveThruOpen = false;
+        this.diorama.setDriveThruOpen(false);
+      }
+      this.clearDriveThruCarMesh();
       // Gentle scenic showcase camera on title screen
       this.chefBillboard.updateAnimation({
         dt,
@@ -223,9 +243,9 @@ export class ThreeGameRenderer {
         walkPhase: 0,
         facingX: 1,
       });
-      // Gentle scenic showcase camera centered on Kitchen + L-Counter + Dining Hall
-      const swayX = 10.6 + Math.sin(this.elapsed * 0.25) * 1.45;
-      const swayZ = 5.4 + Math.cos(this.elapsed * 0.2) * 0.55;
+      // Gentle scenic showcase camera centered on Expanded Kitchen + 2 Passages + L-Counter + Dining Hall
+      const swayX = 12.6 + Math.sin(this.elapsed * 0.25) * 1.8;
+      const swayZ = 7.0 + Math.cos(this.elapsed * 0.2) * 0.7;
       this.positionCamera(swayX, swayZ);
     }
 
@@ -272,7 +292,8 @@ export class ThreeGameRenderer {
 
   private positionCamera(tx: number, tz: number): void {
     const aspect = this.camera.aspect || 1.77;
-    const camDist = aspect > 1.85 ? 13.8 : 15.0; // Section 1-2 exact distance formula
+    // Gently adjusted camera distance for the expanded 26x18 spacious layout
+    const camDist = aspect > 1.85 ? 14.8 : 16.2;
     const dy = Math.sin(CAMERA_ELEVATION_RAD) * camDist;
     const dz = Math.cos(CAMERA_ELEVATION_RAD) * camDist;
 
@@ -291,12 +312,19 @@ export class ThreeGameRenderer {
       const px = lerpEnt ? lerpEnt.x : localPlayer.x;
       const pz = lerpEnt ? lerpEnt.z : localPlayer.z;
 
-      // Keep focus squarely on active Kitchen <-> L-Counter <-> Dining Hall (minimizing unused SE backroom)
+      // Balanced follow range across expanded Kitchen <-> 2 Passages <-> Dining Hall
+      // Relax West clamp slightly when Drive-Thru is open so the car & driver cat stay cleanly framed!
       const aspect = this.camera.aspect || 1.77;
-      const minX = aspect > 1.85 ? 5.8 : 4.8;
-      const maxX = aspect > 1.85 ? STORE_WIDTH - 6.0 : STORE_WIDTH - 5.0;
+      const minX = snapshot.driveThruActive
+        ? aspect > 1.85
+          ? 4.4
+          : 3.6
+        : aspect > 1.85
+          ? 6.2
+          : 5.2;
+      const maxX = aspect > 1.85 ? STORE_WIDTH - 6.2 : STORE_WIDTH - 5.2;
       goalX = Math.max(minX, Math.min(maxX, px));
-      goalZ = Math.max(3.6, Math.min(9.8, pz - 0.15));
+      goalZ = Math.max(4.4, Math.min(12.2, pz - 0.1));
     }
 
     const smooth = 1 - Math.exp(-dt * CAM_FOLLOW_SPEED); // Section 1-2 exact smoothing
@@ -418,6 +446,139 @@ export class ThreeGameRenderer {
         this.customerEntities.delete(id);
       }
     }
+  }
+
+  private buildDriveThruCarMesh(color: string, isKeiVan: boolean): THREE.Group {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.34,
+      metalness: 0.22,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: '#334155',
+      roughness: 0.16,
+      metalness: 0.4,
+    });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: '#1f2329', roughness: 0.85 });
+    const lightMat = new THREE.MeshStandardMaterial({
+      color: '#fef08a',
+      emissive: '#facc15',
+      emissiveIntensity: 0.8,
+    });
+
+    const len = isKeiVan ? 2.55 : 2.9;
+    const w = isKeiVan ? 1.28 : 1.4;
+
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(w, 0.56, len), bodyMat);
+    lower.position.y = 0.46;
+    lower.castShadow = true;
+    g.add(lower);
+
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(w - 0.1, isKeiVan ? 0.62 : 0.48, isKeiVan ? len * 0.78 : len * 0.54),
+      bodyMat,
+    );
+    cabin.position.set(0, isKeiVan ? 1.02 : 0.94, 0.08);
+    cabin.castShadow = true;
+    g.add(cabin);
+
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(w - 0.04, isKeiVan ? 0.42 : 0.32, isKeiVan ? len * 0.72 : len * 0.48),
+      glassMat,
+    );
+    glass.position.set(0, isKeiVan ? 1.02 : 0.94, 0.08);
+    g.add(glass);
+
+    // Front headlights facing North (-Z)
+    const hlGeo = new THREE.BoxGeometry(0.24, 0.14, 0.06);
+    for (const hx of [-w * 0.34, w * 0.34]) {
+      const hl = new THREE.Mesh(hlGeo, lightMat);
+      hl.position.set(hx, 0.52, -len / 2 - 0.02);
+      g.add(hl);
+    }
+
+    const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.18, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    for (const [wx, wz] of [
+      [-w / 2, len * 0.3],
+      [w / 2, len * 0.3],
+      [-w / 2, -len * 0.3],
+      [w / 2, -len * 0.3],
+    ]) {
+      const wh = new THREE.Mesh(wheelGeo, wheelMat);
+      wh.position.set(wx, 0.24, wz);
+      g.add(wh);
+    }
+    return g;
+  }
+
+  private clearDriveThruCarMesh(): void {
+    if (this.dtCarRoot) {
+      this.scene.remove(this.dtCarRoot);
+      this.dtCarRoot = null;
+    }
+    if (this.dtDriverCat) {
+      this.dtDriverCat.dispose();
+      this.dtDriverCat = null;
+    }
+    this.dtCarId = null;
+  }
+
+  private syncDriveThruCar(dt: number, car: DriveThruCarState | null): void {
+    if (!car) {
+      if (this.dtCarRoot) this.clearDriveThruCarMesh();
+      return;
+    }
+
+    if (this.dtCarId !== car.id || !this.dtCarRoot || !this.dtDriverCat) {
+      this.clearDriveThruCarMesh();
+      this.dtCarId = car.id;
+      this.dtCarX = car.x;
+      this.dtCarZ = car.z;
+
+      const root = new THREE.Group();
+      const carBody = this.buildDriveThruCarMesh(car.carColor, car.isKeiVan);
+      root.add(carBody);
+
+      const driver = new CatBillboard({
+        catId: car.catId,
+        height: 1.08,
+        ringColor: null,
+      });
+      // Cat driver peeks cheerfully out of the roof/window side so it's unmistakable from overhead!
+      driver.root.position.set(0.32, 0.94, -0.05);
+      root.add(driver.root);
+
+      root.position.set(this.dtCarX, 0, this.dtCarZ);
+      this.scene.add(root);
+      this.dtCarRoot = root;
+      this.dtDriverCat = driver;
+    }
+
+    const alpha = 1 - Math.exp(-dt * ENTITY_LERP_SPEED);
+    this.dtCarX += (car.x - this.dtCarX) * alpha;
+    this.dtCarZ += (car.z - this.dtCarZ) * alpha;
+
+    const moving = car.phase === 'approaching' || car.phase === 'leaving';
+    const idleBounce = moving
+      ? Math.abs(Math.sin(this.elapsed * 14)) * 0.035
+      : Math.sin(this.elapsed * 7.5) * 0.012;
+    this.dtCarRoot.position.set(this.dtCarX, idleBounce, this.dtCarZ);
+
+    this.dtDriverCat.updateAnimation({
+      dt,
+      time: this.elapsed,
+      isMoving: false,
+      walkPhase: 0,
+      facingX: 1,
+      mood: car.mood,
+    });
+  }
+
+  public getDriveThruRenderPosition(): { x: number; z: number } | null {
+    if (!this.dtCarRoot) return null;
+    return { x: this.dtCarX, z: this.dtCarZ };
   }
 
   private syncChef(dt: number, snapshot: GameSnapshot): void {
@@ -729,6 +890,7 @@ export class ThreeGameRenderer {
   }
 
   public dispose(): void {
+    this.clearDriveThruCarMesh();
     this.particles.dispose();
     this.chefBillboard.dispose();
     for (const ent of this.playerEntities.values()) ent.billboard.dispose();

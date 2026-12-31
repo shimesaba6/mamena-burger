@@ -1,7 +1,11 @@
 import { getSpriteDataUrl } from '../assets/spriteLoader';
 import { soundEngine } from '../audio/soundEngine';
 import { PLAYABLE_CATS, PLAYER_COLORS, PLAYER_SLOT_LABELS, getCatById } from '../data/cats';
-import { DIFFICULTY_CONFIGS, GAME_DURATION_SEC } from '../data/difficulty';
+import {
+  DIFFICULTY_CONFIGS,
+  DRIVE_THRU_MIN_PLAYERS,
+  GAME_DURATION_SEC,
+} from '../data/difficulty';
 import { BURGER_METAS, DAILY_SPECIALS, getDrinkMeta } from '../data/menus';
 import { clearRankings, getRankings } from '../data/ranking';
 import {
@@ -118,7 +122,8 @@ export class UIController {
   public readonly actionBtn: HTMLButtonElement;
 
   private readonly hudLayer: HTMLElement;
-  private readonly orderCardsRow: HTMLElement;
+  private readonly orderCardsList: HTMLElement;
+  private readonly orderOverflowBadge: HTMLElement;
   private readonly statsPill: HTMLElement;
   private readonly tickerEl: HTMLElement;
   private readonly holdingChip: HTMLElement;
@@ -155,6 +160,7 @@ export class UIController {
 
   // Anti-flicker diffed HUD caches
   private orderCardMap = new Map<string, OrderCardDom>();
+  private lastOverflowCount = 0;
   private lastStatsText = '';
   private lastLastOrder = false;
   private lastTickerText = '';
@@ -178,7 +184,10 @@ export class UIController {
       <div class="holding-chip hidden" id="holding-chip">🐾 てぶら</div>
 
       <div class="hud-layer hidden" id="hud-layer">
-        <div class="order-cards-row" id="order-cards-row"></div>
+        <div class="order-cards-row" id="order-cards-row">
+          <div class="order-cards-list" id="order-cards-list"></div>
+          <div class="order-overflow-badge hidden" id="order-overflow-badge"></div>
+        </div>
         <div class="hud-top-center">
           <div class="hud-stats-pill" id="hud-stats-pill"></div>
           <div class="hud-ticker" id="hud-ticker"></div>
@@ -222,7 +231,8 @@ export class UIController {
 
     this.stageWrap = this.appRoot.querySelector('#stage-wrap')!;
     this.hudLayer = this.appRoot.querySelector('#hud-layer')!;
-    this.orderCardsRow = this.appRoot.querySelector('#order-cards-row')!;
+    this.orderCardsList = this.appRoot.querySelector('#order-cards-list')!;
+    this.orderOverflowBadge = this.appRoot.querySelector('#order-overflow-badge')!;
     this.statsPill = this.appRoot.querySelector('#hud-stats-pill')!;
     this.tickerEl = this.appRoot.querySelector('#hud-ticker')!;
     this.holdingChip = this.appRoot.querySelector('#holding-chip')!;
@@ -687,9 +697,9 @@ export class UIController {
       .join('');
 
     const ruleText =
-      count >= 3
-        ? '✨ 3〜4人特別ルール発動！スマイルレジ会計（700円／クーポン500円判定）をみんなで担当するにゃ♪'
-        : '💡 3人以上あつまると特別ルール「スマイルレジ会計」が追加されるよ！（1〜2人時は店長ねこが自動会計♪）';
+      count >= DRIVE_THRU_MIN_PLAYERS
+        ? '✨ 3〜4人特別ルール発動！スマイルレジ会計（700/500円）＆🚗ドライブスルーがオープンするにゃ♪'
+        : '💡 3人以上あつまると「スマイルレジ会計」＆「🚗ドライブスルー」がオープン！（1〜2人時は店長会計＆DT休業）';
 
     this.lobbyScreen.innerHTML = `
       <div class="lobby-card">
@@ -805,7 +815,7 @@ export class UIController {
           </div>
           <div class="howto-step">
             <strong>④ 片付け＆ほのぼの見守り</strong>
-            食後のトレイは♻️返却口へ！待たせても猫は怒らず寝たり遊んだりするよ。優しく声をかけてね♪（3〜4人時はレジ会計も追加！）
+            食後のトレイは♻️返却口へ！待たせても猫は怒らず寝たり遊んだりするよ。優しく声をかけてね♪（3〜4人時はレジ会計＆🚗ドライブスルーも追加！）
           </div>
         </div>
         <div style="display:flex;justify-content:center;">
@@ -1066,7 +1076,11 @@ export class UIController {
     const remM = Math.floor(remSec / 60);
     const remS = remSec % 60;
 
-    const regTag = snapshot.registerRuleActive ? ' ｜ 💰レジ担当中' : '';
+    const regTag = snapshot.driveThruActive
+      ? ' ｜ 💰レジ＆🚗DT'
+      : snapshot.registerRuleActive
+        ? ' ｜ 💰レジ担当中'
+        : '';
     const statsText = `🕒 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} (${remM}:${String(remS).padStart(2, '0')}) ｜ ¥${snapshot.salesYen.toLocaleString()} ｜ 🍽️${snapshot.servedCount}${regTag}`;
 
     if (statsText !== this.lastStatsText) {
@@ -1117,7 +1131,7 @@ export class UIController {
         return `${dm.icon} ${dm.shortName}`;
       }
       case 'completed_order':
-        return `${item.serviceMode === 'takeout' ? '🛍️' : '🍱'} #${item.orderNo} お届け！`;
+        return `${item.serviceMode === 'drive_thru' ? '🚗' : item.serviceMode === 'takeout' ? '🛍️' : '🍱'} #${item.orderNo} ${item.serviceMode === 'drive_thru' ? 'DT窓口へ！' : 'お届け！'}`;
       case 'dirty_tray':
         return '🧹 使用済みトレイ';
     }
@@ -1125,14 +1139,38 @@ export class UIController {
 
   private clearOrderCards(): void {
     this.orderCardMap.clear();
-    this.orderCardsRow.replaceChildren();
+    this.orderCardsList.replaceChildren();
+    this.lastOverflowCount = 0;
+    this.orderOverflowBadge.classList.add('hidden');
+    this.orderOverflowBadge.textContent = '';
+  }
+
+  private getOrderBurgerLabel(burgerType: BurgerType): string {
+    if (burgerType === 'cheese') return 'チーズバーガー';
+    if (burgerType === 'teriyaki') return 'てりやき';
+    return '島レモン';
+  }
+
+  private getOrderDrinkLabel(
+    drinkType: NonNullable<OrderTicket['drinkType']>,
+    specialId: DailySpecialId,
+  ): string {
+    if (drinkType === 'cola') return 'コーラ';
+    if (drinkType === 'mikan') return 'みかん';
+    if (specialId === 'vanilla_shake') return 'シェイク';
+    if (specialId === 'lemon_shake') return 'レモンS';
+    return 'みかんパイ';
   }
 
   private updateOrderCardsDiffed(orders: OrderTicket[]): void {
     const activeIds = new Set<string>();
-    const visibleOrders = orders.slice(0, 5);
+    // Strictly show only the 2 oldest active orders; remaining orders show in compact "+N件" badge!
+    const visibleOrders = orders.slice(0, 2);
+    const overflowCount = Math.max(0, orders.length - 2);
 
-    for (const o of visibleOrders) {
+    // Ensure cards appear in exact oldest-first DOM order without recreating existing nodes
+    for (let idx = 0; idx < visibleOrders.length; idx++) {
+      const o = visibleOrders[idx];
       activeIds.add(o.id);
       let ref = this.orderCardMap.get(o.id);
 
@@ -1157,7 +1195,7 @@ export class UIController {
         track.appendChild(fill);
 
         el.append(top, itemsRow, track);
-        this.orderCardsRow.appendChild(el);
+        this.orderCardsList.appendChild(el);
 
         ref = {
           el,
@@ -1169,6 +1207,12 @@ export class UIController {
           pct: -1,
         };
         this.orderCardMap.set(o.id, ref);
+      } else {
+        // Keep oldest-first order cleanly without moving if already in right position
+        const currentAtIdx = this.orderCardsList.children[idx];
+        if (currentAtIdx !== ref.el) {
+          this.orderCardsList.insertBefore(ref.el, currentAtIdx ?? null);
+        }
       }
 
       const totalParts =
@@ -1180,34 +1224,51 @@ export class UIController {
       const pct = totalParts > 0 ? Math.round((doneParts / totalParts) * 100) : 100;
       const isReady = doneParts >= totalParts;
 
-      const sig = `${o.orderNo}|${o.seatLabel}|${o.serviceMode}|${o.burgerType ?? ''}:${o.burgerDone ? 1 : 0}|${o.needsFries ? 1 : 0}:${o.friesDone ? 1 : 0}|${o.drinkType ?? ''}:${o.drinkDone ? 1 : 0}|${isReady ? 1 : 0}`;
+      const sig = `${o.orderNo}|${o.seatLabel}|${o.serviceMode}|${o.burgerType ?? ''}:${o.burgerDone ? 1 : 0}|${o.needsFries ? 1 : 0}:${o.friesDone ? 1 : 0}|${o.drinkType ?? ''}:${o.drinkDone ? 1 : 0}|${o.specialId}|${isReady ? 1 : 0}`;
 
       if (ref.sig !== sig) {
         ref.sig = sig;
         ref.noEl.textContent = `#${o.orderNo}`;
-        ref.seatTag.textContent = o.serviceMode === 'takeout' ? `🛍️${o.seatLabel}` : o.seatLabel;
+        ref.seatTag.textContent =
+          o.serviceMode === 'drive_thru'
+            ? '🚗 DT'
+            : o.serviceMode === 'takeout'
+              ? `🛍️${o.seatLabel}`
+              : o.seatLabel;
         ref.seatTag.classList.toggle('takeout', o.serviceMode === 'takeout');
+        ref.seatTag.classList.toggle('drive-thru', o.serviceMode === 'drive_thru');
+        ref.el.classList.toggle('drive-thru', o.serviceMode === 'drive_thru');
         ref.el.classList.toggle('ready', isReady);
 
-        // Update item chips ONLY when item completion state changed
+        // Build icon + short item name chips ONLY when completion state actually changed
         const chips: HTMLElement[] = [];
-        if (o.burgerType) {
+        const makeChip = (icon: string, label: string, done: boolean): HTMLElement => {
           const c = document.createElement('span');
-          c.className = `order-item-chip${o.burgerDone ? ' done' : ''}`;
-          c.textContent = BURGER_METAS[o.burgerType].icon;
-          chips.push(c);
+          c.className = `order-item-chip${done ? ' done' : ''}`;
+          c.textContent = `${done ? '✓' : icon} ${label}`;
+          return c;
+        };
+
+        if (o.burgerType) {
+          chips.push(
+            makeChip(
+              BURGER_METAS[o.burgerType].icon,
+              this.getOrderBurgerLabel(o.burgerType),
+              o.burgerDone,
+            ),
+          );
         }
         if (o.needsFries) {
-          const c = document.createElement('span');
-          c.className = `order-item-chip${o.friesDone ? ' done' : ''}`;
-          c.textContent = '🍟';
-          chips.push(c);
+          chips.push(makeChip('🍟', 'ポテト', o.friesDone));
         }
         if (o.drinkType) {
-          const c = document.createElement('span');
-          c.className = `order-item-chip${o.drinkDone ? ' done' : ''}`;
-          c.textContent = getDrinkMeta(o.drinkType, o.specialId).icon;
-          chips.push(c);
+          chips.push(
+            makeChip(
+              getDrinkMeta(o.drinkType, o.specialId).icon,
+              this.getOrderDrinkLabel(o.drinkType, o.specialId),
+              o.drinkDone,
+            ),
+          );
         }
         ref.itemsRow.replaceChildren(...chips);
       }
@@ -1218,11 +1279,22 @@ export class UIController {
       }
     }
 
-    // Remove finished orders cleanly
+    // Remove finished or shifted-out orders cleanly
     for (const [id, ref] of [...this.orderCardMap.entries()]) {
       if (!activeIds.has(id)) {
         ref.el.remove();
         this.orderCardMap.delete(id);
+      }
+    }
+
+    // Diffed overflow badge ("他 +◯件") for 3rd+ orders
+    if (overflowCount !== this.lastOverflowCount) {
+      this.lastOverflowCount = overflowCount;
+      if (overflowCount > 0) {
+        this.orderOverflowBadge.textContent = `他 +${overflowCount}件`;
+        this.orderOverflowBadge.classList.remove('hidden');
+      } else {
+        this.orderOverflowBadge.classList.add('hidden');
       }
     }
   }

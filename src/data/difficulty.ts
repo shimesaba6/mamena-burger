@@ -21,6 +21,10 @@ export interface DifficultyConfig {
 export const GAME_DURATION_SEC = 300; // 5 minutes (11:00 - 15:00 lunch time)
 export const LAST_ORDER_SEC = 25;
 
+// Single source of truth for 3+ player multiplayer rules (Smile Register + Drive-Thru!)
+export const MULTI_SPECIAL_MIN_PLAYERS = 3;
+export const DRIVE_THRU_MIN_PLAYERS = MULTI_SPECIAL_MIN_PLAYERS;
+
 export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
   easy: {
     id: 'easy',
