@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+
+# Local reference & duplicate root raw assets (keep public/assets/* tracked!)
+reference/
+*.zip
+/*.mp3
+/*.wav
+/*.jpg
+/*.jpeg
+/*.png
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.env
+.env.local

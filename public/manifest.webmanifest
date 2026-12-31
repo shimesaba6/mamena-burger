@@ -1,0 +1,19 @@
+{
+  "name": "まめなバーガー 〜島ねこたちのスマイルキッチン〜",
+  "short_name": "まめなバーガー",
+  "description": "瀬戸内の島ねこたちが働く3Dジオラマ・ハンバーガーショップ接客シミュレーション",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#fff4e0",
+  "theme_color": "#d94a38",
+  "icons": [
+    {
+      "src": "./assets/characters/player.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
